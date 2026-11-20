@@ -35,7 +35,8 @@ PyTorch and torchvision (`resnet18(weights=None)`), scikit-learn metrics, Grad-C
    - the number of synthetic rows is `synthetic_to_real_ratio` × the number of real train images, class-balanced, sampled with the seed
 3. **Before using any synthetic rows**, call `assert_synthetic_within_patients(synthetic_rows, real_subset["patient_id"], cfg)`. It raises an error if the generator saw patients outside `real_subset`. Never catch and ignore this error. Pick the generator trained for this fraction or a smaller one.
 4. `combine_manifests([...])` validates the result. Then use `ManifestDataset(combined, image_size, splits=["train"], transform=...)`.
-5. `real_traditional_aug` uses `build_train_transform(cfg)`. The other conditions use no augmentation, so each effect is isolated. Document this choice.
+5. Run `experiments.conditions` (core) by default. Run `experiments.optional_conditions` only when their manifests exist.
+6. `real_traditional_aug` uses `build_train_transform(cfg)`. The other conditions use no augmentation, so each effect is isolated. Document this choice.
 
 **Validation and test sets:** `ManifestDataset(real.csv, splits=["val"])` and `ManifestDataset(real.csv, splits=["test"])`. They are always real images and always the full split.
 
@@ -55,7 +56,7 @@ PyTorch and torchvision (`resnet18(weights=None)`), scikit-learn metrics, Grad-C
    - patients don't leak
    - val/test never contain synthetic images
    - the same seed gives the same subset
-   - a 100%-fraction generator is rejected for the 10% condition
+   - a 100%-fraction generator is rejected for the 25% condition
 5. **`experiments.py`.** Loop over `conditions × real_fractions × seeds`, append each row to `experiments.csv`, and skip runs that already exist so an interrupted grid can resume. Skip conditions whose manifest is missing and log a warning.
 6. **Analysis.**
    - Mean ± std per condition and fraction.
@@ -98,4 +99,4 @@ PyTorch and torchvision (`resnet18(weights=None)`), scikit-learn metrics, Grad-C
 - Early stopping or threshold tuning on test. This is the most common way projects like this get invalid results.
 - Comparing conditions with different real subsets. Pair them by seed.
 - Class imbalance. Report F1 and AUROC, not only accuracy.
-- Running the whole grid on CPU. Estimate the time first: (#conditions × #fractions × #seeds) runs.
+- Running the whole grid on CPU. Estimate the time first. The core grid is 4 conditions × 2 fractions × 3 seeds = 24 runs, and the optional diffusion conditions add 12 more.

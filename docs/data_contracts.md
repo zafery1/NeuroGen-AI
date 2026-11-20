@@ -129,8 +129,8 @@ outputs/runs/<component>/<run_id>/
 
 | column | example |
 |---|---|
-| `condition` | `real_only`, `real_traditional_aug`, `real_gan`, `real_gan_filtered`, `real_diffusion`, `real_diffusion_filtered` |
-| `real_fraction` | 0.1, 0.25, 0.5, 1.0 |
+| `condition` | core: `real_only`, `real_traditional_aug`, `real_gan`, `real_gan_filtered`; optional: `real_diffusion`, `real_diffusion_filtered` |
+| `real_fraction` | 0.25, 1.0 (core) |
 | `seed` | 42 |
 | `n_real_train`, `n_synthetic_train` | ints |
 | `best_epoch` | int (chosen on validation) |

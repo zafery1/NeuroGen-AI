@@ -29,21 +29,24 @@
 
 ## Experiment design
 
-- **Limited-data simulation.** For each `real_fraction` in {0.1, 0.25, 0.5, 1.0}, `subsample_train_patients(real, fraction, experiments.subset_seed)` picks a label-stratified subset of real **training patients**.
-  - The subsets are **nested**: 10% ⊂ 25% ⊂ 50% ⊂ 100%.
+- **Scope.** The core study is 2 data fractions × 4 conditions × 3 seeds = **24 classifier runs** at 64 px, plus 2 GAN and 2 autoencoder trainings. Diffusion, 128 px and extra fractions are optional extensions. They run only after the core results exist.
+- **Limited-data simulation.** For each `real_fraction` in {0.25, 1.0}, `subsample_train_patients(real, fraction, experiments.subset_seed)` picks a label-stratified subset of real **training patients**. The 25% level is the "scarce" setting and 100% is the reference.
+  - The subsets are **nested**: 25% ⊂ 100%. This also holds for any fraction added later, such as 10% or 50%.
   - They are fixed by `subset_seed`, so they are the same for every classifier seed.
   - Val and test never change.
 - **Generators are trained per fraction.** This is enforced, not just recommended.
   - The GAN (and diffusion model, and the QA autoencoder) is trained with `--set gan.real_fraction=<f>`, on exactly that subset.
   - The run saves the data it used (`training_data.csv`), and sampling runs inherit it.
   - Before training a classifier, `assert_synthetic_within_patients` checks that every synthetic image comes from a generator whose training patients ⊆ that classifier's real patients. Missing provenance is an error.
-  - Because subsets are nested, a generator trained on 10% may also be used at 25%, but **never the reverse**.
-  - Cost: 4 GAN trainings, one per fraction. Fallback if compute runs out: drop fractions. Never reuse the 100% generator for smaller fractions.
-- **Conditions.** Classifiers are trained on:
+  - Because subsets are nested, a generator trained on 25% may also be used at 100%, but **never the reverse**.
+  - Cost: 2 GAN trainings, one per fraction. Never reuse the 100% generator for the 25% condition.
+- **Conditions (core).** Classifiers are trained on:
   - real only
   - real + traditional augmentation
-  - real + GAN (all images, or only QA-passed images)
-  - real + diffusion (all images, or only QA-passed images)
+  - real + GAN (all images)
+  - real + GAN (only QA-passed images)
+
+  Optional, if diffusion is completed: real + diffusion, and real + diffusion filtered (`experiments.optional_conditions`).
 
   Synthetic images are added at `synthetic_to_real_ratio` × the number of real training images, with balanced classes.
 - **Repeats.** Each condition runs for each seed in `experiments.seeds` (classifier initialisation, synthetic sampling and data order). Report mean ± std, and use a paired comparison against `real_only` for each fraction and seed.

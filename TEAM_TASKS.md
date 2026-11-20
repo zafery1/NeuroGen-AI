@@ -2,13 +2,20 @@
 
 This is a one-page overview of who owns what, what blocks what, and what "done" means. The details are in each member's guide in `docs/`. Each task has a GitHub issue ready to file in [`docs/issues/`](docs/issues/).
 
-**Priority order for the project:**
+**Core scope (agreed 2026-11-20):** 64 px, real-data fractions {25%, 100%}, and 4 conditions:
 
-1. The pipeline working end to end with the GAN at 64 px
-2. The full data-scarcity grid
-3. Quality filtering
-4. 128 px
-5. Diffusion (stretch goal)
+- `real_only`
+- `real_traditional_aug`
+- `real_gan`
+- `real_gan_filtered`
+
+Each runs with 3 seeds, which gives **24 classifier runs, 2 GAN trainings and 2 autoencoder trainings**.
+
+**Optional extensions,** only after the core results exist, in this order:
+
+1. diffusion conditions
+2. 128 px
+3. an extra fraction (e.g. 10%)
 
 ## Dependency graph
 
@@ -72,11 +79,11 @@ Until real.csv exists, everyone works against: python scripts/make_dummy_data.py
 4. Train at 64 px with fraction 1.0.
 5. Choose checkpoints using no test data.
 6. Sampling, with `inherit_training_data` and `manifest_path(cfg, "gan", fraction=...)`.
-7. Train for the other fractions, in this order: 0.25, 0.1, 0.5.
-8. 128 px.
+7. Train at fraction 0.25.
+8. Optional: 128 px.
 
 **Deliverables:**
-- generator checkpoints for each fraction
+- generator checkpoints for fractions 1.0 and 0.25
 - `synthetic_gan_f<fraction>.csv` with the images
 - sample grids and loss curves
 - tests
@@ -180,8 +187,8 @@ Until real.csv exists, everyone works against: python scripts/make_dummy_data.py
 | 1 | Dataset chosen. Every member has module skeletons with tests passing on dummy data. M5 has a `real_only` baseline on dummy data. |
 | 2 | `real.csv` (M1). GAN trains at 64 px (M2). Autoencoder trains (M4). `real_only` runs on real data (M5). |
 | 3 | GAN manifests for fractions 1.0 and 0.25. QA filtering works. First grid results. |
-| 4 | Remaining fractions. Full grid with 3 seeds. Grad-CAM. Diffusion if on track. |
-| 5 | 128 px (optional). Dashboard. Report writing. |
+| 4 | Full core grid (24 runs). Grad-CAM. Diffusion only if on track. |
+| 5 | Dashboard. Report writing. Optional extensions only if time remains. |
 
 ## Team rules
 

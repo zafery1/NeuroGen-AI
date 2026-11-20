@@ -35,7 +35,7 @@ PyTorch, a U-Net (residual blocks, GroupNorm, sinusoidal timestep embedding, lab
 - `tracker.save_training_data(subset)`, which is required
 - `ManifestDataset(subset, image_size)`
 
-Train one model per data fraction you report. Given diffusion's cost, start with 1.0 and 0.25. Sampling runs must call `tracker.inherit_training_data(checkpoint_path)`.
+Train one model per data fraction you report: 1.0 first, then 0.25 if time allows. The diffusion conditions are optional (`experiments.optional_conditions`). Sampling runs must call `tracker.inherit_training_data(checkpoint_path)`.
 
 **Models:**
 

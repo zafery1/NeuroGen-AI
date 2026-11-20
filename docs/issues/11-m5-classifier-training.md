@@ -14,7 +14,7 @@ Labels: member-5,classifier
 - [ ] Tests:
   - fraction subsets are respected
   - val and test are real only and identical across conditions
-  - a 100%-fraction generator is **rejected** for the 10% condition
+  - a 100%-fraction generator is **rejected** for the 25% condition
 
 ## Acceptance criteria
 - [ ] No pretrained weights. The test split is not used before the final evaluation.

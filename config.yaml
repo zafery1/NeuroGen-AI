@@ -96,14 +96,16 @@ classifier:               # Member 5
   selection_metric: val_f1        # model selection uses validation only, never test
 
 experiments:              # Member 5
-  real_fractions: [0.1, 0.25, 0.5, 1.0]
+  # Core scope (agreed 2026-11-20): 2 fractions x 4 conditions x 3 seeds = 24 classifier runs at 64 px.
+  real_fractions: [0.25, 1.0]
   subset_seed: 1234               # fixed seed for the nested patient subsets (same for every classifier seed)
   seeds: [42, 43, 44]
   synthetic_to_real_ratio: 1.0    # synthetic images added per real training image
-  conditions:
+  conditions:                     # core: always run
     - real_only
     - real_traditional_aug
     - real_gan
     - real_gan_filtered
+  optional_conditions:            # only if diffusion (stretch goal) is finished
     - real_diffusion
     - real_diffusion_filtered

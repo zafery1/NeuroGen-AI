@@ -31,12 +31,7 @@ tracker.save_training_data(subset)          # calls assert_generative_training_s
 dataset = ManifestDataset(subset, cfg["project"]["image_size"])
 ```
 
-**One GAN per data fraction.** Train once for each value in `experiments.real_fractions`, for example `--set gan.real_fraction=0.1`. M5's provenance check rejects synthetic images from a generator that saw more patients than the classifier. Order of priority if compute is short:
-
-1. 1.0
-2. 0.25
-3. 0.1
-4. 0.5
+**One GAN per data fraction.** The core scope needs exactly two GANs: `--set gan.real_fraction=1.0` and `--set gan.real_fraction=0.25`. M5's provenance check rejects synthetic images from a generator that saw more patients than the classifier.
 
 **Models:**
 
@@ -76,7 +71,7 @@ The number of up- and down-sampling blocks must come from `project.image_size`: 
    - Write the manifest with `write_manifest`.
    - Call `tracker.inherit_training_data(checkpoint_path)`. Without this, M5 cannot use the images.
    - Call `tracker.add_info(samples_per_class=...)`.
-   - Write each fraction's manifest to `manifest_path(cfg, "gan", fraction=cfg["gan"]["real_fraction"])`, which gives `synthetic_gan_f0.1.csv`, `synthetic_gan_f1.csv` and so on.
+   - Write each fraction's manifest to `manifest_path(cfg, "gan", fraction=cfg["gan"]["real_fraction"])`, which gives `synthetic_gan_f0.25.csv` and `synthetic_gan_f1.csv`.
 7. **Scale to 128 px.** Training may need a lower learning rate or more epochs. Record what changed.
 8. **Optional stabilisers** if training is unstable: spectral norm in D, a hinge loss, and instance noise. Add one at a time and record each.
 
@@ -96,7 +91,7 @@ The number of up- and down-sampling blocks must come from `project.image_size`: 
 
 - [ ] Training refuses any manifest except real train (it calls the guard).
 - [ ] Every training run has `training_data.csv`, and every sampling run inherits it. `assert_synthetic_within_patients` passes for the matching fraction and fails for a smaller one.
-- [ ] Generators exist for at least fractions 1.0 and 0.25.
+- [ ] Generators exist for fractions 1.0 and 0.25 (64 px).
 - [ ] The same config and seed give the same samples from the same checkpoint.
 - [ ] `check_manifest.py data/manifests/64/real.csv data/manifests/64/synthetic_gan_f1.csv --check-duplicates` passes.
 - [ ] Generated grids are visibly class-dependent (tumor vs non-tumor) and diverse.

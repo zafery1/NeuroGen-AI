@@ -13,7 +13,7 @@ Labels: member-2,gan
 - [ ] Save sample grids from fixed noise and labels every `sample_every` epochs, and checkpoints every `checkpoint_every` epochs (standard format).
 - [ ] Choose the best checkpoint **without test data**, and document the criterion.
 - [ ] Add a smoke test: 1 step on dummy data, on CPU.
-- [ ] Train at 64 px for fractions 1.0, 0.25, 0.1 and 0.5, in that priority order.
+- [ ] Train at 64 px for fractions 1.0 and 0.25 (the core scope needs exactly these two).
 
 ## Acceptance criteria
 - [ ] Every training run contains `training_data.csv`.
