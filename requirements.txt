@@ -1,0 +1,29 @@
+# NeuroGen AI — Python 3.11
+# Single source of truth for dependencies (pyproject.toml reads this file).
+# No pretrained weights are ever downloaded: torchvision is used for model
+# definitions and utilities only, always with weights=None.
+
+# Core deep learning
+torch>=2.2
+torchvision>=0.17
+
+# Data handling
+numpy>=1.26
+pandas>=2.1
+pillow>=10.0
+pyyaml>=6.0
+
+# Metrics and image quality (used by Members 4 and 5)
+scikit-learn>=1.4
+scikit-image>=0.22
+
+# Visualisation, tracking, progress
+matplotlib>=3.8
+tensorboard>=2.15
+tqdm>=4.66
+
+# Dashboard (Member 5)
+streamlit>=1.30
+
+# Testing
+pytest>=8.0

@@ -1,0 +1,109 @@
+# NeuroGen AI — single configuration file shared by all components.
+# Override any key from the command line:  --set gan.lr=0.0001 --set project.image_size=128
+# Paths are relative to the repository root. "{image_size}" is substituted automatically,
+# so switching 64 -> 128 keeps both datasets side by side.
+
+project:
+  name: neurogen-ai
+  seed: 42
+  device: auto            # auto | cuda | mps | cpu
+  deterministic: false    # true = slower but bitwise-reproducible where the backend allows
+  image_size: 64          # 64 (development) | 128
+  num_workers: 0          # DataLoader workers; 0 is safest on macOS/MPS
+  log_level: INFO
+
+paths:
+  raw_dir: data/raw                              # manually downloaded dataset (never committed)
+  processed_dir: data/processed/{image_size}     # real PNGs written by Member 1
+  synthetic_dir: data/synthetic/{image_size}     # generated PNGs (Members 2 and 3)
+  manifest_dir: data/manifests/{image_size}      # all manifest CSVs live here
+  runs_dir: outputs/runs                         # one sub-directory per training/sampling run
+  results_dir: results/{image_size}              # experiment tables and figures (Member 5)
+
+# Standard manifest file names inside paths.manifest_dir.
+# Synthetic manifests are per generator data fraction: manifest_path(cfg, "gan", fraction=0.25)
+manifests:
+  real: real.csv
+  traditional_aug: traditional_aug.csv
+  gan: synthetic_gan_f{fraction}.csv
+  diffusion: synthetic_diffusion_f{fraction}.csv
+
+data:                     # Member 1
+  split_ratios: {train: 0.70, val: 0.15, test: 0.15}
+  stratify_by_label: true
+  intensity_normalization: minmax   # minmax | zscore_clip (applied before saving uint8 PNGs)
+  skull_strip: false                # optional; document if enabled
+  traditional_aug:                  # on-the-fly classifier augmentation
+    horizontal_flip_p: 0.5
+    rotation_degrees: 10
+    translate_fraction: 0.05
+    brightness_jitter: 0.1
+
+gan:                      # Member 2 — REQUIRED generative model
+  real_fraction: 1.0        # share of real TRAIN patients the GAN sees (train one GAN per experiments.real_fractions)
+  latent_dim: 100
+  label_embedding_dim: 50
+  generator_channels: 64
+  discriminator_channels: 64
+  batch_size: 64
+  epochs: 200
+  lr_generator: 0.0002
+  lr_discriminator: 0.0002
+  betas: [0.5, 0.999]
+  label_smoothing: 0.1
+  checkpoint_every: 10      # epochs
+  sample_every: 5           # epochs
+  samples_per_class: 1000   # images written by the sampling script
+
+diffusion:                # Member 3 — STRETCH GOAL
+  enabled: false            # set true once the GAN pipeline is complete
+  real_fraction: 1.0        # as gan.real_fraction
+  timesteps: 1000
+  beta_schedule: linear     # linear | cosine
+  beta_start: 0.0001
+  beta_end: 0.02
+  base_channels: 64
+  channel_multipliers: [1, 2, 4]
+  num_res_blocks: 2
+  label_embedding_dim: 128
+  batch_size: 32
+  epochs: 300
+  lr: 0.0002
+  ema_decay: 0.999
+  sampling_steps: 1000
+  checkpoint_every: 10
+  sample_every: 10
+  samples_per_class: 1000
+
+quality:                  # Member 4
+  real_fraction: 1.0        # autoencoder trains on the same patient subset as the generator it scores
+  latent_dim: 128
+  batch_size: 64
+  epochs: 100
+  lr: 0.001
+  recon_error_percentile: 95      # reject synthetic images above this percentile of real val error
+  duplicate_ssim_threshold: 0.95  # SSIM to nearest real train image above this = memorised copy
+  min_ssim_to_train: 0.20         # below this = implausible / off-distribution
+
+classifier:               # Member 5
+  architecture: resnet18
+  pretrained: false       # MUST stay false — enforced by load_config
+  batch_size: 64
+  epochs: 50
+  lr: 0.001
+  weight_decay: 0.0001
+  early_stopping_patience: 8
+  selection_metric: val_f1        # model selection uses validation only, never test
+
+experiments:              # Member 5
+  real_fractions: [0.1, 0.25, 0.5, 1.0]
+  subset_seed: 1234               # fixed seed for the nested patient subsets (same for every classifier seed)
+  seeds: [42, 43, 44]
+  synthetic_to_real_ratio: 1.0    # synthetic images added per real training image
+  conditions:
+    - real_only
+    - real_traditional_aug
+    - real_gan
+    - real_gan_filtered
+    - real_diffusion
+    - real_diffusion_filtered

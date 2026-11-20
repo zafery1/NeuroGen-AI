@@ -1,0 +1,67 @@
+# --- Data: NEVER commit medical images, volumes or manifests derived from them ---
+/data/*
+!/data/.gitkeep
+*.nii
+*.nii.gz
+*.dcm
+*.mha
+*.mhd
+*.nrrd
+*.h5
+*.hdf5
+*.npy
+*.npz
+*.zip
+*.tar
+*.tar.gz
+
+# --- Training artefacts ---
+/outputs/
+/results/
+runs/
+checkpoints/
+lightning_logs/
+events.out.tfevents.*
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.onnx
+
+# --- Credentials / secrets (Kaggle and cloud tokens included) ---
+.env
+.env.*
+kaggle.json
+credentials*.json
+*.pem
+*.key
+id_rsa*
+.claude/settings.local.json
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# --- Environments ---
+.venv/
+venv/
+env/
+.conda/
+
+# --- Editors / OS ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp
+
+# --- Notebooks ---
+.ipynb_checkpoints/

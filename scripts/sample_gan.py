@@ -1,0 +1,26 @@
+"""PLACEHOLDER (Member 2): write synthetic images and synthetic_gan_f<fraction>.csv from a checkpoint.
+
+Usage:
+    python scripts/sample_gan.py --checkpoint outputs/runs/gan/<run_id>/checkpoints/best.pt
+"""
+
+from __future__ import annotations
+
+import argparse
+
+from neurogen.common.config import add_config_args, config_from_args
+from neurogen.common.logging_utils import get_logger
+from neurogen.gan.sample import sample_to_manifest
+
+
+def main() -> None:
+    parser = add_config_args(argparse.ArgumentParser(description=__doc__))
+    parser.add_argument("--checkpoint", required=True)
+    args = parser.parse_args()
+    cfg = config_from_args(args)
+    get_logger("neurogen.scripts", cfg["project"]["log_level"])
+    sample_to_manifest(cfg, args.checkpoint)
+
+
+if __name__ == "__main__":
+    main()
