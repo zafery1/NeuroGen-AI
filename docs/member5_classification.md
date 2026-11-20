@@ -27,16 +27,26 @@ PyTorch and torchvision (`resnet18(weights=None)`), scikit-learn metrics, Grad-C
 
 **Model:** `resnet18(weights=None, num_classes=2)`. Replace `conv1` with a 1-input-channel conv. For 64 px inputs, consider a 3×3 stride-1 `conv1` and removing the max-pool. Document the choice. `classifier.pretrained` must stay `false`; `load_config` enforces this.
 
-**Training data for one run** (condition, real_fraction, seed):
+**The grid:** `experiment_grid(cfg)` from `neurogen.common.experiment_design`. By default it has 24 runs: fractions {0.25, 1.0} × the 4 core conditions × seeds {42, 123, 456}. The diffusion conditions join automatically only when `diffusion.enabled` is true (36 runs). Don't hard-code the grid.
 
-1. `real_subset = subsample_train_patients(real, real_fraction, cfg["experiments"]["subset_seed"])`. This is nested and identical across conditions and classifier seeds, so comparisons are paired.
-2. Add synthetic rows according to the condition:
-   - `*_filtered` means `require_quality_passed=True`
-   - the number of synthetic rows is `synthetic_to_real_ratio` × the number of real train images, class-balanced, sampled with the seed
-3. **Before using any synthetic rows**, call `assert_synthetic_within_patients(synthetic_rows, real_subset["patient_id"], cfg)`. It raises an error if the generator saw patients outside `real_subset`. Never catch and ignore this error. Pick the generator trained for this fraction or a smaller one.
-4. `combine_manifests([...])` validates the result. Then use `ManifestDataset(combined, image_size, splits=["train"], transform=...)`.
-5. Run `experiments.conditions` (core) by default. Run `experiments.optional_conditions` only when their manifests exist.
-6. `real_traditional_aug` uses `build_train_transform(cfg)`. The other conditions use no augmentation, so each effect is isolated. Document this choice.
+**Training data for one run** (condition, real_fraction, seed). This follows the protocol in the `experiment_design` module docstring; `tests/test_smoke_pipeline.py` is a working reference.
+
+1. `real_subset = subsample_train_patients(real, real_fraction, cfg["experiments"]["subset_seed"])`. It is nested and identical across conditions and classifier seeds, so comparisons are paired.
+2. `counts = added_image_counts(real_subset, cfg["experiments"]["synthetic_to_real_ratio"])`. This is the number of images added per label, and it is **the same for every augmentation condition**.
+3. Added images depend on `CONDITION_SOURCES[condition]`:
+   - `real_only`: none.
+   - `real_traditional_aug`: `added = sample_added_rows(real_subset, counts, seed)`. Use these as a second dataset with `build_train_transform(cfg)` applied: `ConcatDataset([ManifestDataset(real_subset), ManifestDataset(added, transform=aug)])`. The original real images are **not** augmented, just as in every other condition.
+   - `real_gan`: `sample_added_rows(pool, counts, seed)`, with `pool = load_condition_pool(cfg, condition, fraction)`. That pool comes from the generator trained for this fraction. If the manifest is missing, or a filtered condition is still unscored, `MissingManifestError` says which file is expected and which command produces it. Let it stop the run.
+   - `real_gan_filtered`: `sample_added_rows(passed_rows, counts, seed)`, using the **same generator run** and the same counts.
+4. **Before using any synthetic rows**, run the provenance checks:
+   - `assert_synthetic_within_patients(synthetic_rows, real_subset["patient_id"], cfg)` checks the generator.
+   - For `*_filtered`, also run `assert_run_within_patients(cfg, "quality", <autoencoder run_id>, real_subset["patient_id"])`.
+
+   Never catch and ignore these errors.
+5. `InsufficientImagesError` means the filtered pool is too small. Ask M2 to generate more images (`required_samples_per_class`). Never add fewer images.
+6. `combine_manifests([real_subset, added])` validates synthetic conditions, with no duplicates and synthetic rows in train only.
+
+**Identical everywhere:** architecture, hyperparameters, epochs and early stopping, the selection metric (`val_f1`), and the val and test sets. Only the added images differ.
 
 **Validation and test sets:** `ManifestDataset(real.csv, splits=["val"])` and `ManifestDataset(real.csv, splits=["test"])`. They are always real images and always the full split.
 
@@ -51,17 +61,24 @@ PyTorch and torchvision (`resnet18(weights=None)`), scikit-learn metrics, Grad-C
    - After training, load `best.pt` and evaluate on test **once**.
    - Log train and val loss, `f1` and `auroc` to TensorBoard.
 3. **`evaluate.py`.** Accuracy, precision, recall, F1, AUROC and the confusion matrix. Unit-test them against hand-computed examples.
-4. **Training-set builder** (the subsampling and synthetic mixing above). Unit-test that:
+4. **Training-set builder** (the protocol above). Unit-test that:
    - fractions are respected
    - patients don't leak
    - val/test never contain synthetic images
-   - the same seed gives the same subset
-   - a 100%-fraction generator is rejected for the 25% condition
-5. **`experiments.py`.** Loop over `conditions × real_fractions × seeds`, append each row to `experiments.csv`, and skip runs that already exist so an interrupted grid can resume. Skip conditions whose manifest is missing and log a warning.
+   - every augmentation condition gets identical per-label added counts
+   - a 100%-fraction generator or autoencoder is rejected for the 25% condition
+5. **`experiments.py`.**
+   - Loop over `experiment_grid(cfg)` and append each row to `experiments.csv`.
+   - Set `project.seed` to the run seed and call `set_seed` per run.
+   - Skip runs that already exist, so an interrupted grid can resume.
+   - If a manifest for an *enabled* condition is missing, stop with an error. Don't silently skip it.
+   - Make `python scripts/run_smoke_test.py` reach OK for this stage.
 6. **Analysis.**
-   - Mean ± std per condition and fraction.
+   - Mean ± std over the 3 seeds per condition and fraction.
    - Plot F1 and AUROC against `real_fraction` for each condition.
-   - Paired difference from `real_only` per seed and fraction. A Wilcoxon signed-rank test is optional, given only 3 seeds; report effect sizes rather than over-claiming significance.
+   - Paired difference from `real_only` per seed and fraction.
+   - With only 3 seeds, report effect sizes and consistency across seeds, not significance tests.
+   - **State in every results table:** the seeds vary classifier initialisation, data order and the draw of added images. They do *not* measure variation from different patient subsets or independent GAN trainings, so the std understates the true uncertainty.
 7. **Grad-CAM** (`gradcam.py`). Hook the last conv block (`layer4`) and overlay the map on the input. Unit-test that the map shape is `[H, W]` with values in [0,1]. Produce figures for correct and incorrect test predictions for `real_only` against the best augmented condition.
 8. **Dashboard** (`app/dashboard.py`). It reads files only and never trains. Pages:
    - dataset summary (`split_summary`)
@@ -72,7 +89,7 @@ PyTorch and torchvision (`resnet18(weights=None)`), scikit-learn metrics, Grad-C
 
 ## Deliverables
 
-- `experiments.csv` for the full grid at 64 px (128 px if time allows)
+- `results/64/experiments.csv` with all 24 core runs (36 if diffusion is enabled)
 - Results plots and table
 - Grad-CAM figures
 - A working dashboard
@@ -90,7 +107,8 @@ PyTorch and torchvision (`resnet18(weights=None)`), scikit-learn metrics, Grad-C
 - [ ] Val and test contain only real images, and the same images for every condition.
 - [ ] Every synthetic set passed `assert_synthetic_within_patients` for its fraction. No exceptions.
 - [ ] Every row in `experiments.csv` can be traced to its classifier run and generation run.
-- [ ] Results are reported as mean ± std over at least 3 seeds.
+- [ ] Results are reported as mean ± std over seeds 42, 123 and 456, with the variance caveat above.
+- [ ] Every augmentation condition in a (fraction, seed) pair has identical added-image counts per label.
 - [ ] `streamlit run app/dashboard.py` works from the results files.
 - [ ] `pytest` passes.
 

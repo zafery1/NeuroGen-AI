@@ -10,7 +10,7 @@ PyTorch (`nn.Module`, Adam), a DCGAN-style architecture with label conditioning 
 
 ## Dependencies
 
-- **Needs:** `real.csv` from M1. Until then, use `python scripts/make_dummy_data.py`.
+- **Needs:** `real.csv` from M1. Until then, use `python scripts/make_dummy_data.py` and run everything with `--profile smoke`.
 - **Blocks:** M4 needs `synthetic_gan_f<fraction>.csv` and M5 needs the filtered version.
 
 ## Files you own
@@ -31,7 +31,11 @@ tracker.save_training_data(subset)          # calls assert_generative_training_s
 dataset = ManifestDataset(subset, cfg["project"]["image_size"])
 ```
 
-**One GAN per data fraction.** The core scope needs exactly two GANs: `--set gan.real_fraction=1.0` and `--set gan.real_fraction=0.25`. M5's provenance check rejects synthetic images from a generator that saw more patients than the classifier.
+**One GAN per data fraction.** The core scope needs exactly two GANs: `--set gan.real_fraction=1.0` and `--set gan.real_fraction=0.25`. M5's provenance check rejects synthetic images from a generator that saw more patients than the classifier. The 10 % and 50 % fractions are supported but off by default.
+
+**Run naming** (the smoke runner relies on it): `RunTracker(cfg, "gan", name=f"train_f{fraction:g}")` for training, saving `checkpoints/best.pt`.
+
+**How many images to generate:** M5 adds the *same number* of images in `real_gan` and `real_gan_filtered`, so the QA-passed pool must still be large enough. Set `gan.samples_per_class` to at least `required_samples_per_class(subset_100pct, synthetic_to_real_ratio, expected_pass_rate)`. Use the pass rate M4 measures, or 0.5 until it is known. `sample_added_rows` raises `InsufficientImagesError` if the pool is too small.
 
 **Models:**
 
@@ -62,9 +66,11 @@ The number of up- and down-sampling blocks must come from `project.image_size`: 
    - Log `loss_g`, `loss_d`, `d_real_mean` and `d_fake_mean` every epoch.
    - Use **fixed noise plus fixed labels** for sample grids (`sample_every`).
    - Save `last.pt` every `checkpoint_every` epochs.
-3. **Smoke test.** Train on dummy data for 1–2 epochs on CPU, inside pytest. Keep it tiny.
+3. **Smoke test.**
+   - Train on dummy data for 1–2 epochs on CPU, inside pytest. Keep it tiny.
+   - Make `python scripts/run_smoke_test.py` show OK for the GAN train and sample stages, using the `--profile smoke` settings.
 4. **Real training at 64 px.** Watch the grids in TensorBoard. Check for mode collapse (all samples look the same) and for discriminator domination (D loss → 0).
-5. **Checkpoint selection.** Choose `best.pt` with a criterion that uses **no test data**. Agree with M4 on one of: lowest latent Fréchet distance to real **val**, a human review of grids, or both. Document the choice.
+5. **Checkpoint selection.** Choose `best.pt` with a criterion that uses **training and validation data only, never test**. Agree with M4 on one of: lowest latent Fréchet distance to real **val**, a human review of grids, or both. Use the same criterion for both fractions, and document it.
 6. **Sampling.**
    - `samples_per_class` images per label, generated with `generate(...)` and a fixed seed.
    - Write the PNGs with `image_io.save_tensor_batch`.

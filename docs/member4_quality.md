@@ -15,7 +15,7 @@ PyTorch (a convolutional autoencoder trained from scratch), scikit-image (`struc
   - `synthetic_gan_f<fraction>.csv` (M2), and `synthetic_diffusion_f<fraction>.csv` (M3) if it exists
 
   Until then, build against dummy data. You can treat a few dummy images as fake "synthetic" rows (`tests/helpers.synthetic_row`).
-- **Blocks:** the `*_filtered` experiment conditions for M5.
+- **Blocks:** the `real_gan_filtered` condition for M5. The core needs **2 autoencoder trainings**, at fractions 1.0 and 0.25.
 
 ## Files you own
 
@@ -56,6 +56,13 @@ PyTorch (a convolutional autoencoder trained from scratch), scikit-image (`struc
 - reject if `max_ssim_to_train` < `min_ssim_to_train`
 
 Set `quality_status` to `passed` or `rejected`. Save a copy of the input as `*_unscored.csv` before overwriting, and validate before writing.
+
+## Rules for the lean core
+
+- Run `python scripts/train_autoencoder.py --set quality.real_fraction=<f>` once per fraction. Use the run name `train_f<fraction>` and call `save_training_data(subset)`.
+- Before filtering a fraction's synthetic manifest, call `assert_run_within_patients(cfg, "quality", ae_run_id, generator_training_patients)`. The autoencoder must not have seen patients the generator didn't see.
+- Select the autoencoder checkpoint on **val** reconstruction error and calibrate every threshold on **real val**. Test is never touched.
+- Report the **pass rate per class**. M2 uses it to size generation, so the filtered pool can match the unfiltered condition in count (`required_samples_per_class`).
 
 ## Suggested development order
 

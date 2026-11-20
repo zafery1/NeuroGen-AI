@@ -3,7 +3,8 @@
 The configuration is a plain nested ``dict`` loaded from ``config.yaml``.
 ``load_config`` additionally:
 
-* applies ``key.sub=value`` command-line overrides (values parsed as YAML),
+* applies a named profile from the ``profiles`` section (e.g. ``smoke``), then
+  ``key.sub=value`` command-line overrides (values parsed as YAML),
 * substitutes ``{image_size}`` in every entry of the ``paths`` section,
 * validates the handful of settings that would silently break experiments.
 
@@ -72,9 +73,17 @@ def validate_config(cfg: dict[str, Any]) -> None:
         fraction = cfg.get(section, {}).get("real_fraction", 1.0)
         if not isinstance(fraction, (int, float)) or not 0 < fraction <= 1:
             raise ConfigError(f"{section}.real_fraction must be in (0, 1], got {fraction!r}")
-    for fraction in cfg.get("experiments", {}).get("real_fractions", []):
-        if not 0 < fraction <= 1:
-            raise ConfigError(f"experiments.real_fractions values must be in (0, 1], got {fraction!r}")
+    experiments = cfg.get("experiments", {})
+    for key in ("real_fractions", "optional_real_fractions"):
+        for fraction in experiments.get(key, []):
+            if not isinstance(fraction, (int, float)) or not 0 < fraction <= 1:
+                raise ConfigError(f"experiments.{key} values must be in (0, 1], got {fraction!r}")
+    ratio = experiments.get("synthetic_to_real_ratio", 1.0)
+    if not isinstance(ratio, (int, float)) or not 0 < ratio <= 1:
+        # > 1 would need augmented copies drawn with replacement, which breaks count matching.
+        raise ConfigError(f"experiments.synthetic_to_real_ratio must be in (0, 1], got {ratio!r}")
+    if not experiments.get("seeds", [0]) or not all(isinstance(s, int) for s in experiments.get("seeds", [])):
+        raise ConfigError("experiments.seeds must be a non-empty list of integers")
 
     if cfg.get("classifier", {}).get("pretrained", False):
         raise ConfigError("classifier.pretrained must be false: all networks are trained from scratch")
@@ -83,19 +92,29 @@ def validate_config(cfg: dict[str, Any]) -> None:
 def load_config(
     path: str | Path | None = None,
     overrides: Iterable[str] | None = None,
+    profile: str | None = None,
 ) -> dict[str, Any]:
     """Load, override, resolve and validate the YAML configuration.
 
     Args:
         path: Path to a YAML file. Defaults to ``config.yaml`` at the repo root.
-        overrides: Strings like ``"gan.lr_generator=0.0001"``.
+        overrides: Strings like ``"gan.lr_generator=0.0001"``; applied after the profile.
+        profile: Name of an entry in the ``profiles`` section (e.g. ``"smoke"``).
 
     Returns:
-        The configuration as a nested dict.
+        The configuration as a nested dict. ``cfg["active_profile"]`` records the profile.
     """
     config_path = Path(path) if path is not None else DEFAULT_CONFIG_PATH
     with open(config_path, encoding="utf-8") as fh:
         cfg = yaml.safe_load(fh) or {}
+
+    if profile is not None:
+        profiles = cfg.get("profiles", {})
+        if profile not in profiles:
+            raise ConfigError(f"Unknown profile {profile!r}; available: {sorted(profiles)}")
+        for override in profiles[profile]:
+            _apply_override(cfg, override)
+    cfg["active_profile"] = profile
 
     for override in overrides or []:
         _apply_override(cfg, override)
@@ -131,8 +150,9 @@ def manifest_path(
 
 
 def add_config_args(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
-    """Add the standard ``--config`` and ``--set`` arguments to a script's parser."""
+    """Add the standard ``--config``, ``--profile`` and ``--set`` arguments to a script's parser."""
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH, help="Path to config.yaml")
+    parser.add_argument("--profile", default=None, help="Named profile from config.yaml, e.g. 'smoke'")
     parser.add_argument(
         "--set",
         dest="overrides",
@@ -146,4 +166,4 @@ def add_config_args(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
 
 def config_from_args(args: argparse.Namespace) -> dict[str, Any]:
     """Load the config from arguments created by :func:`add_config_args`."""
-    return load_config(args.config, args.overrides)
+    return load_config(args.config, args.overrides, profile=args.profile)

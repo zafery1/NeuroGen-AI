@@ -22,6 +22,8 @@ REQUIRED = (
     "neurogen/quality/__init__.py",
     "neurogen/classifier/__init__.py",
     "scripts/check_manifest.py",
+    "scripts/run_smoke_test.py",
+    "neurogen/common/experiment_design.py",
     "app/dashboard.py",
     "docs/data_contracts.md",
     "tests/conftest.py",

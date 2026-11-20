@@ -131,11 +131,17 @@ outputs/runs/<component>/<run_id>/
 |---|---|
 | `condition` | core: `real_only`, `real_traditional_aug`, `real_gan`, `real_gan_filtered`; optional: `real_diffusion`, `real_diffusion_filtered` |
 | `real_fraction` | 0.25, 1.0 (core) |
-| `seed` | 42 |
-| `n_real_train`, `n_synthetic_train` | ints |
+| `seed` | 42, 123, 456 |
+| `n_real_train` | int (identical across conditions of the same fraction) |
+| `n_added_label_0`, `n_added_label_1` | ints (identical across augmentation conditions of the same fraction and seed; 0 for `real_only`) |
 | `best_epoch` | int (chosen on validation) |
 | `val_f1` | float |
 | `test_accuracy`, `test_precision`, `test_recall`, `test_f1`, `test_auroc` | floats |
-| `classifier_run_id`, `generation_run_id` | provenance |
+| `classifier_run_id`, `generation_run_id`, `autoencoder_run_id` | provenance (empty when not applicable) |
 
 The dashboard reads only this file, the manifests, and images saved by the runs.
+
+## 7. Run naming and the smoke profile
+
+- Training runs for a fraction use `RunTracker(cfg, "<gan|diffusion|quality>", name=f"train_f{fraction:g}")` and save `checkpoints/best.pt`. Sampling runs use `name=f"sample_f{fraction:g}"`. `scripts/run_smoke_test.py` relies on this.
+- `--profile smoke` changes **paths** to `data/smoke/...` and `outputs/smoke/...`, so dummy data and smoke outputs can never mix with real data. `make_dummy_data.py` refuses to run under any other profile.

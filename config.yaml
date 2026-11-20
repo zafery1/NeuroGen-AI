@@ -1,5 +1,6 @@
 # NeuroGen AI — single configuration file shared by all components.
-# Override any key from the command line:  --set gan.lr=0.0001 --set project.image_size=128
+# Override any key from the command line:  --set gan.lr_generator=0.0001
+# Apply a named profile (see `profiles` at the end):  --profile smoke
 # Paths are relative to the repository root. "{image_size}" is substituted automatically,
 # so switching 64 -> 128 keeps both datasets side by side.
 
@@ -8,7 +9,7 @@ project:
   seed: 42
   device: auto            # auto | cuda | mps | cpu
   deterministic: false    # true = slower but bitwise-reproducible where the backend allows
-  image_size: 64          # 64 (development) | 128
+  image_size: 64          # core scope: 64. 128 is supported but off by default (--set project.image_size=128)
   num_workers: 0          # DataLoader workers; 0 is safest on macOS/MPS
   log_level: INFO
 
@@ -40,7 +41,7 @@ data:                     # Member 1
     brightness_jitter: 0.1
 
 gan:                      # Member 2 — REQUIRED generative model
-  real_fraction: 1.0        # share of real TRAIN patients the GAN sees (train one GAN per experiments.real_fractions)
+  real_fraction: 1.0        # share of real TRAIN patients the GAN sees. Core: train twice, with 1.0 and 0.25
   latent_dim: 100
   label_embedding_dim: 50
   generator_channels: 64
@@ -53,10 +54,12 @@ gan:                      # Member 2 — REQUIRED generative model
   label_smoothing: 0.1
   checkpoint_every: 10      # epochs
   sample_every: 5           # epochs
-  samples_per_class: 1000   # images written by the sampling script
+  samples_per_class: 2000   # images per label written by sampling. PLACEHOLDER: once real.csv exists, set to at
+                            # least experiment_design.required_samples_per_class(100% subset, ratio, pass_rate)
+                            # so the FILTERED pool can match the unfiltered condition (sample_added_rows raises otherwise).
 
 diffusion:                # Member 3 — STRETCH GOAL
-  enabled: false            # set true once the GAN pipeline is complete
+  enabled: false            # STRETCH GOAL. true adds real_diffusion(_filtered) to the grid: 24 -> 36 runs
   real_fraction: 1.0        # as gan.real_fraction
   timesteps: 1000
   beta_schedule: linear     # linear | cosine
@@ -73,15 +76,15 @@ diffusion:                # Member 3 — STRETCH GOAL
   sampling_steps: 1000
   checkpoint_every: 10
   sample_every: 10
-  samples_per_class: 1000
+  samples_per_class: 2000
 
 quality:                  # Member 4
-  real_fraction: 1.0        # autoencoder trains on the same patient subset as the generator it scores
+  real_fraction: 1.0        # autoencoder trains on the same patient subset as the generator it scores (core: 1.0 and 0.25)
   latent_dim: 128
   batch_size: 64
   epochs: 100
   lr: 0.001
-  recon_error_percentile: 95      # reject synthetic images above this percentile of real val error
+  recon_error_percentile: 95      # reject synthetic images above this percentile of real VAL error (never test)
   duplicate_ssim_threshold: 0.95  # SSIM to nearest real train image above this = memorised copy
   min_ssim_to_train: 0.20         # below this = implausible / off-distribution
 
@@ -95,17 +98,45 @@ classifier:               # Member 5
   early_stopping_patience: 8
   selection_metric: val_f1        # model selection uses validation only, never test
 
-experiments:              # Member 5
+experiments:              # Member 5 — the grid is built by neurogen.common.experiment_design.experiment_grid
   # Core scope (agreed 2026-11-20): 2 fractions x 4 conditions x 3 seeds = 24 classifier runs at 64 px.
   real_fractions: [0.25, 1.0]
+  optional_real_fractions: [0.1, 0.5]   # supported, OFF by default
+  enable_optional_fractions: false      # true -> 4 fractions (requires a GAN + autoencoder per extra fraction)
   subset_seed: 1234               # fixed seed for the nested patient subsets (same for every classifier seed)
-  seeds: [42, 43, 44]
-  synthetic_to_real_ratio: 1.0    # synthetic images added per real training image
+  seeds: [42, 123, 456]           # classifier seeds: init, data order, which added images are drawn
+  synthetic_to_real_ratio: 1.0    # added images per real training image, per class (max 1.0, see experiment_design)
   conditions:                     # core: always run
     - real_only
     - real_traditional_aug
     - real_gan
     - real_gan_filtered
-  optional_conditions:            # only if diffusion (stretch goal) is finished
+  optional_conditions:            # run only when diffusion.enabled is true (stretch goal): 24 -> 36 runs
     - real_diffusion
     - real_diffusion_filtered
+
+# Named override sets, applied with --profile <name> BEFORE any --set overrides.
+profiles:
+  smoke:                          # fast end-to-end pipeline check on dummy data, CPU, minutes not hours
+    - project.device=cpu
+    - project.image_size=64
+    - paths.processed_dir=data/smoke/processed/{image_size}
+    - paths.synthetic_dir=data/smoke/synthetic/{image_size}
+    - paths.manifest_dir=data/smoke/manifests/{image_size}
+    - paths.runs_dir=outputs/smoke/runs
+    - paths.results_dir=outputs/smoke/results/{image_size}
+    - gan.epochs=1
+    - gan.batch_size=8
+    - gan.checkpoint_every=1
+    - gan.sample_every=1
+    - gan.samples_per_class=200    # >= required_samples_per_class(100% smoke subset, 1.0, 0.5) = 140
+    - diffusion.epochs=1
+    - diffusion.batch_size=8
+    - diffusion.timesteps=50
+    - diffusion.sampling_steps=50
+    - diffusion.samples_per_class=200    # >= required_samples_per_class(100% smoke subset, 1.0, 0.5) = 140
+    - quality.epochs=1
+    - quality.batch_size=8
+    - classifier.epochs=1
+    - classifier.batch_size=8
+    - experiments.seeds=[42]

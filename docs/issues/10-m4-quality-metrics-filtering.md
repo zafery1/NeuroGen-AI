@@ -10,7 +10,9 @@ Labels: member-4,quality
   - `nearest_train_image_id`
   - `is_duplicate`, by exact hash or SSIM above the threshold
 - [ ] Latent Fréchet distance (the FID substitute) with a self-distance≈0 test.
-- [ ] Calibrate thresholds on **real val only**.
+- [ ] Calibrate thresholds on **real val only**. Test data is never used.
+- [ ] Call `assert_run_within_patients(cfg, "quality", ae_run_id, generator_training_patients)` before scoring.
+- [ ] Report the pass rate per class, which M2 needs to size generation.
 - [ ] `assess_and_filter`:
   - keep a copy of the original as `*_unscored.csv`
   - set `quality_status` to passed or rejected

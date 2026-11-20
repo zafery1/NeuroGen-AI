@@ -11,7 +11,7 @@ Python, NumPy, Pillow, pandas, PyTorch/torchvision transforms. Optionally scikit
 ## Dependencies
 
 - **Needs:** the dataset, downloaded manually by the team into `data/raw/` (never committed), and the shared utilities in `neurogen/common`.
-- **Blocks:** everyone. Until `real.csv` exists, the others develop against `scripts/make_dummy_data.py`.
+- **Blocks:** everyone. Until `real.csv` exists, the others develop with `--profile smoke` and `scripts/make_dummy_data.py`.
 
 ## Files you own
 
@@ -43,7 +43,7 @@ Python, NumPy, Pillow, pandas, PyTorch/torchvision transforms. Optionally scikit
 6. **Split.** Use `splits.patient_level_split(df, cfg["data"]["split_ratios"], cfg["project"]["seed"])`.
 7. **Near-duplicate check across splits.** Compare val/test images against train images, for example with a small perceptual hash (8×8 mean-hash) or SSIM on downsampled images. Move or remove near-identical pairs, and report how many. This matters most when patient IDs are missing.
 8. **Write and validate.** `write_manifest(...)`, then `python scripts/check_manifest.py data/manifests/64/real.csv --check-duplicates`. This also checks that the files exist and that no image is pixel-identical across splits. Step 4 already removes exact duplicates, so this is a second check.
-9. **Run at both 64 and 128.** `--set project.image_size=128`. The split must be identical at both sizes. Assign splits by `image_id` before resizing so both sizes share them.
+9. **64 px is the core.** 128 px is supported but optional (`--set project.image_size=128`). If you produce it, the split must be identical at both sizes: assign splits by `image_id` before resizing, so both sizes share them.
 10. **`build_train_transform`.** Implement flip, small rotation, translation and brightness jitter from `data.traditional_aug`. It must keep values in `[-1, 1]`. Use this for training data only.
 11. **Dataset report.**
 
@@ -61,7 +61,7 @@ Python, NumPy, Pillow, pandas, PyTorch/torchvision transforms. Optionally scikit
 
 ## Acceptance criteria
 
-- [ ] `check_manifest.py --check-duplicates` passes on `real.csv` for 64 and 128.
+- [ ] `check_manifest.py --check-duplicates` passes on `real.csv` at 64 px (and at 128 px if produced).
 - [ ] No patient appears in two splits, and no exact duplicate image appears in two splits.
 - [ ] Re-running with the same seed gives a byte-identical `real.csv`.
 - [ ] The split is about 70/15/15 by patient, and both classes appear in every split.

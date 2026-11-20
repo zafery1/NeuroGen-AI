@@ -3,7 +3,11 @@
 import pandas as pd
 import pytest
 
-from neurogen.common.provenance import ProvenanceError, assert_synthetic_within_patients
+from neurogen.common.provenance import (
+    ProvenanceError,
+    assert_run_within_patients,
+    assert_synthetic_within_patients,
+)
 from neurogen.common.splits import subsample_train_patients
 from neurogen.common.tracking import RunTracker
 from tests.helpers import synthetic_row
@@ -63,3 +67,14 @@ def test_inherit_requires_training_data(cfg):
 def test_real_rows_ignored(cfg, dummy_dataset):
     _, real = dummy_dataset
     assert_synthetic_within_patients(real, [], cfg)  # no synthetic rows -> nothing to check
+
+
+def test_autoencoder_run_checked_like_generators(cfg, dummy_dataset):
+    _, real = dummy_dataset
+    full = subsample_train_patients(real, 1.0, seed=1)
+    small = subsample_train_patients(real, 0.25, seed=1)
+    ae_run = RunTracker(cfg, "quality", name="train_f1", use_tensorboard=False)
+    ae_run.save_training_data(full)
+    assert_run_within_patients(cfg, "quality", ae_run.run_id, full["patient_id"])
+    with pytest.raises(ProvenanceError, match="quality run"):
+        assert_run_within_patients(cfg, "quality", ae_run.run_id, small["patient_id"])

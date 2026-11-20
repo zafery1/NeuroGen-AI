@@ -13,4 +13,5 @@ Labels: member-3,diffusion,stretch
 ## Acceptance criteria
 - [ ] Same provenance and validity rules as the GAN (#06).
 - [ ] Deterministic sampling given a seed.
-- [ ] If resources run out, the issue is closed with a written summary of what works.
+- [ ] When both fractions are valid, open a PR setting `diffusion.enabled: true`. This adds `real_diffusion` and `real_diffusion_filtered`, making 36 classifier runs. Core runs are unaffected.
+- [ ] If resources run out, the issue is closed with a written summary of what works. The core study doesn't depend on it.

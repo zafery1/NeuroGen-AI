@@ -4,7 +4,7 @@
 
 Implement a class-conditional DDPM with a U-Net noise predictor, trained from scratch on real training images. Produce a synthetic manifest in exactly the same format as the GAN, so the rest of the pipeline treats it the same way.
 
-> **Priority:** this is a stretch goal. `diffusion.enabled` is `false` by default.
+> **Priority:** this is a stretch goal, developed **independently** of the core study. `diffusion.enabled` is `false` by default. When both diffusion fractions are trained and their manifests are valid, setting it to `true` adds `real_diffusion` and `real_diffusion_filtered` to the grid (24 → 36 classifier runs). The same matched-count and provenance rules apply. Nothing in the core depends on diffusion.
 >
 > - If GPU time or schedule gets tight, the project still succeeds with the GAN alone.
 > - Until the 64 px pipeline works end to end, help M2 or M4 when they are blocked.

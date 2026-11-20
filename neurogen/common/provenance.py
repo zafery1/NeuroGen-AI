@@ -16,6 +16,9 @@ Mechanism:
    :func:`assert_synthetic_within_patients` with the real patients selected for
    that fraction. It fails if any synthetic image comes from a generator that
    saw other patients, or if provenance is missing (fail closed).
+4. The quality autoencoder is covered the same way: its training run saves
+   ``training_data.csv`` and :func:`assert_run_within_patients` checks it
+   (Member 4 before filtering, Member 5 before a ``*_filtered`` condition).
 """
 
 from __future__ import annotations
@@ -60,6 +63,23 @@ def load_generator_training_data(
     return df
 
 
+def assert_run_within_patients(
+    cfg: dict[str, Any],
+    component: str,
+    run_id: str,
+    allowed_patient_ids: Iterable[str],
+    runs_dir: str | Path | None = None,
+) -> None:
+    """Fail unless the given run (any component, e.g. the QA autoencoder) trained only on allowed patients."""
+    seen = set(load_generator_training_data(cfg, component, run_id, runs_dir)["patient_id"].astype(str))
+    extra = seen - set(map(str, allowed_patient_ids))
+    if extra:
+        raise ProvenanceError(
+            f"{component} run {run_id!r} was trained on {len(extra)} real patient(s) outside the "
+            f"allowed training subset, e.g. {sorted(extra)[:3]}"
+        )
+
+
 def assert_synthetic_within_patients(
     synthetic: pd.DataFrame,
     allowed_patient_ids: Iterable[str],
@@ -83,15 +103,8 @@ def assert_synthetic_within_patients(
     problems: list[str] = []
     for (source, run_id), _ in rows.groupby(["source", "generation_run_id"]):
         try:
-            seen = set(load_generator_training_data(cfg, source, run_id, runs_dir)["patient_id"].astype(str))
+            assert_run_within_patients(cfg, source, run_id, allowed, runs_dir)
         except ProvenanceError as exc:
             problems.append(str(exc))
-            continue
-        extra = seen - allowed
-        if extra:
-            problems.append(
-                f"{source} run {run_id!r} was trained on {len(extra)} real patient(s) outside the "
-                f"allowed training subset, e.g. {sorted(extra)[:3]}"
-            )
     if problems:
         raise ProvenanceError("Synthetic data leakage:\n  - " + "\n  - ".join(problems))

@@ -8,10 +8,12 @@ against the real manifest format before the real dataset is prepared.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
 
+from neurogen.common.config import REPO_ROOT, manifest_path, resolve_path
 from neurogen.common.image_io import save_grayscale
 from neurogen.common.manifest import MANIFEST_COLUMNS, write_manifest
 from neurogen.common.splits import patient_level_split
@@ -72,4 +74,35 @@ def make_dummy_dataset(
             )
     df = patient_level_split(pd.DataFrame(rows, columns=list(MANIFEST_COLUMNS)), ratios, seed)
     write_manifest(df, out_dir / manifest_name)
+    return df
+
+
+def make_smoke_dataset(
+    cfg: dict[str, Any],
+    root: str | Path | None = None,
+    n_patients: int = 40,
+    images_per_patient: int = 5,
+) -> pd.DataFrame:
+    """Write dummy images + ``real.csv`` exactly where the pipeline expects real data.
+
+    Only allowed under the ``smoke`` profile, so dummy images can never be mixed
+    into the real ``data/processed`` / ``data/manifests`` folders. Image paths are
+    stored relative to ``root`` (default: repo root), like real manifests.
+    """
+    if cfg.get("active_profile") != "smoke":
+        raise ValueError("Dummy data may only be written with the smoke profile (--profile smoke)")
+    root = Path(root) if root is not None else REPO_ROOT
+    image_dir = resolve_path(cfg, "processed_dir", root)
+    df = make_dummy_dataset(
+        image_dir,
+        image_size=cfg["project"]["image_size"],
+        n_patients=n_patients,
+        images_per_patient=images_per_patient,
+        seed=cfg["project"]["seed"],
+        ratios=cfg["data"]["split_ratios"],
+    )
+    (image_dir / "real.csv").unlink()  # the canonical manifest lives in manifest_dir
+    rel_dir = image_dir.relative_to(root)
+    df["image_path"] = [(rel_dir / p).as_posix() for p in df["image_path"]]
+    write_manifest(df, manifest_path(cfg, "real", root=root))
     return df

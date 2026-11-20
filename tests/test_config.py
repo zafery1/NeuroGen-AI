@@ -80,3 +80,50 @@ def test_resolve_and_manifest_paths(tmp_path):
         manifest_path(cfg, "gan")
     cfg["paths"]["raw_dir"] = str(tmp_path)
     assert resolve_path(cfg, "raw_dir") == tmp_path  # absolute paths untouched
+
+
+def test_core_scope_defaults():
+    cfg = load_config()
+    exp = cfg["experiments"]
+    assert cfg["project"]["image_size"] == 64
+    assert exp["real_fractions"] == [0.25, 1.0]
+    assert exp["optional_real_fractions"] == [0.1, 0.5] and exp["enable_optional_fractions"] is False
+    assert exp["seeds"] == [42, 123, 456]
+    assert exp["conditions"] == ["real_only", "real_traditional_aug", "real_gan", "real_gan_filtered"]
+    assert cfg["diffusion"]["enabled"] is False
+    assert cfg["active_profile"] is None
+
+
+def test_smoke_profile_applied_then_cli_overrides():
+    cfg = load_config(profile="smoke", overrides=["gan.epochs=3"])
+    assert cfg["active_profile"] == "smoke"
+    assert cfg["project"]["device"] == "cpu" and cfg["experiments"]["seeds"] == [42]
+    assert cfg["paths"]["manifest_dir"] == "data/smoke/manifests/64"
+    assert cfg["paths"]["runs_dir"].startswith("outputs/smoke")
+    assert cfg["gan"]["epochs"] == 3  # --set wins over the profile
+
+
+def test_smoke_profile_never_touches_real_data_paths():
+    smoke = load_config(profile="smoke")["paths"]
+    default = load_config()["paths"]
+    for key in ("processed_dir", "synthetic_dir", "manifest_dir", "runs_dir", "results_dir"):
+        assert smoke[key] != default[key]
+
+
+def test_unknown_profile():
+    with pytest.raises(ConfigError, match="Unknown profile"):
+        load_config(profile="nope")
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        "experiments.synthetic_to_real_ratio=1.5",
+        "experiments.optional_real_fractions=[0.0]",
+        "experiments.seeds=[]",
+        "experiments.seeds=[1.5]",
+    ],
+)
+def test_invalid_experiment_settings(override):
+    with pytest.raises(ConfigError):
+        load_config(overrides=[override])
