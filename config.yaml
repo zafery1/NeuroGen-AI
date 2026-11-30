@@ -32,7 +32,10 @@ manifests:
 data:                     # Member 1
   split_ratios: {train: 0.70, val: 0.15, test: 0.15}
   stratify_by_label: true
-  intensity_normalization: minmax   # minmax | zscore_clip (applied before saving uint8 PNGs)
+  intensity_normalization: patient_percentile  # patient_percentile | none (applied before saving uint8 PNGs)
+  patient_percentile: 99            # this percentile of a patient's FLAIR brain pixels maps to 255 (lower end stays 0)
+  brain_threshold: 25               # FLAIR value above which a pixel counts as brain (percentile + empty-slice check)
+  drop_empty_slices: true           # drop slices with no FLAIR pixel above brain_threshold (no brain in the slice)
   skull_strip: false                # optional; document if enabled
   traditional_aug:                  # on-the-fly classifier augmentation
     horizontal_flip_p: 0.5
