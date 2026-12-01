@@ -16,7 +16,6 @@ PLACEHOLDER_CALLS = [
     ("neurogen.quality.train", "train_autoencoder"),
     ("neurogen.quality.filter", "assess_and_filter"),
     ("neurogen.classifier.experiments", "run_experiments"),
-    ("neurogen.data.preprocess", "run_preprocessing"),
 ]
 
 
