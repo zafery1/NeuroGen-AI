@@ -25,7 +25,7 @@ import pandas as pd
 from PIL import Image
 
 from neurogen.common.config import REPO_ROOT, manifest_path, resolve_path
-from neurogen.common.image_io import save_grayscale
+from neurogen.common.image_io import load_grayscale, save_grayscale
 from neurogen.common.manifest import LABEL_NAMES, write_manifest
 from neurogen.common.splits import patient_level_split, split_summary
 
@@ -175,8 +175,49 @@ def _flair_hash(path: str | Path) -> str:
     return h.hexdigest()
 
 
+def find_cross_split_near_duplicates(df: pd.DataFrame, root: str | Path, threshold: float) -> pd.DataFrame:
+    """Val/test images whose pixel correlation with some train image is ``>= threshold``.
+
+    Every val/test image is compared with every train image (Pearson correlation of
+    the full processed pixels, one matrix product). A coarse perceptual hash does not
+    work here: at 8x8 every brain slice is "a bright oval in a dark frame", so it
+    matches slices of different patients. Correlation is least sensitive on top-of-head
+    slices (small smooth brain, mostly background), which is why the threshold is high.
+
+    Returns:
+        One row per flagged val/test image: ``image_id``, ``patient_id``, ``split``,
+        ``train_image_id``, ``train_patient_id``, ``corr`` (empty if none).
+    """
+    columns = ["image_id", "patient_id", "split", "train_image_id", "train_patient_id", "corr"]
+    is_train = (df["split"] == "train").to_numpy()
+    if is_train.all() or not is_train.any():
+        return pd.DataFrame(columns=columns)
+
+    pixels = np.stack([load_grayscale(Path(root) / p).astype(np.float32).ravel() for p in df["image_path"]])
+    pixels -= pixels.mean(axis=1, keepdims=True)
+    pixels /= np.linalg.norm(pixels, axis=1, keepdims=True) + 1e-8  # blank images get ~0 correlation
+    corr = pixels[~is_train] @ pixels[is_train].T                    # [n_eval, n_train]
+
+    best = corr.argmax(axis=1)
+    best_corr = corr[np.arange(len(best)), best]
+    flagged = np.flatnonzero(best_corr >= threshold)
+    evals, trains = df[~is_train].reset_index(drop=True), df[is_train].reset_index(drop=True)
+    return pd.DataFrame(
+        {
+            "image_id": evals["image_id"].iloc[flagged].to_numpy(),
+            "patient_id": evals["patient_id"].iloc[flagged].to_numpy(),
+            "split": evals["split"].iloc[flagged].to_numpy(),
+            "train_image_id": trains["image_id"].iloc[best[flagged]].to_numpy(),
+            "train_patient_id": trains["patient_id"].iloc[best[flagged]].to_numpy(),
+            "corr": best_corr[flagged].round(4),
+        },
+        columns=columns,
+    )
+
+
 def run_preprocessing(cfg: dict[str, Any], root: str | Path | None = None) -> pd.DataFrame:
-    """Full pipeline: raw index -> drop empty slices -> dedupe -> per-patient scale -> PNGs -> split -> ``real.csv``.
+    """Full pipeline: raw index -> drop empty slices -> dedupe -> per-patient scale -> split -> PNGs
+    -> near-duplicate check -> ``real.csv``.
 
     Args:
         cfg: Loaded config. Uses ``project.image_size``, ``project.seed``, the
@@ -269,7 +310,20 @@ def run_preprocessing(cfg: dict[str, Any], root: str | Path | None = None) -> pd
     for raw_path, pid, rel_path in zip(raw_paths, df["patient_id"], df["image_path"]):
         save_grayscale(preprocess_image(raw_path, size, cfg, scale_max=scales[pid]), root / rel_path)
 
-    # 6. validated manifest
+    # 6. near-duplicates across splits (safety net for mislabelled patient ids)
+    threshold = cfg["data"]["near_duplicate_corr"]
+    near = find_cross_split_near_duplicates(df, root, threshold)
+    if near.empty:
+        logger.info("Near-duplicate check: no val/test slice has pixel correlation >= %.2f with a train slice", threshold)
+    else:
+        logger.warning("Removing %d val/test slice(s) with pixel correlation >= %.2f to a train slice:\n%s",
+                       len(near), threshold, near.to_string(index=False))
+        drop = df["image_id"].isin(near["image_id"])
+        for rel_path in df.loc[drop, "image_path"]:
+            (root / rel_path).unlink(missing_ok=True)
+        df = df[~drop].reset_index(drop=True)
+
+    # 7. validated manifest
     out_path = manifest_path(cfg, "real", root=root)
     write_manifest(df, out_path)
     logger.info("Wrote %d rows to %s\n%s", len(df), out_path, split_summary(df).to_string())

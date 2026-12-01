@@ -36,6 +36,7 @@ data:                     # Member 1
   patient_percentile: 99            # this percentile of a patient's FLAIR brain pixels maps to 255 (lower end stays 0)
   brain_threshold: 25               # FLAIR value above which a pixel counts as brain (percentile + empty-slice check)
   drop_empty_slices: true           # drop slices with no FLAIR pixel above brain_threshold (no brain in the slice)
+  near_duplicate_corr: 0.98         # val/test slices with pixel correlation >= this to any train slice are removed
   skull_strip: false                # optional; document if enabled
   traditional_aug:                  # on-the-fly classifier augmentation
     horizontal_flip_p: 0.5

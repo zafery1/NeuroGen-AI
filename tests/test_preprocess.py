@@ -6,13 +6,16 @@ import hashlib
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 from PIL import Image
 
 from neurogen.common.config import load_config
+from neurogen.common.image_io import save_grayscale
 from neurogen.common.manifest import find_cross_split_duplicates, read_manifest
 from neurogen.data.preprocess import (
     build_raw_index,
+    find_cross_split_near_duplicates,
     load_flair,
     patient_intensity_scale,
     preprocess_image,
@@ -23,9 +26,9 @@ SIZE = 256
 TUMOR_SLICES = {4, 5, 6}  # 1-based slice numbers that get a tumor in every fake patient
 
 
-def _disk() -> np.ndarray:
-    yy, xx = np.mgrid[:SIZE, :SIZE]
-    return (yy - SIZE // 2) ** 2 + (xx - SIZE // 2) ** 2 < 90**2
+def _disk(cy: int = SIZE // 2, cx: int = SIZE // 2, r: int = 90, size: int = SIZE) -> np.ndarray:
+    yy, xx = np.mgrid[:size, :size]
+    return (yy - cy) ** 2 + (xx - cx) ** 2 < r**2
 
 
 def _write_slice(folder: Path, pid: str, s: int, flair: np.ndarray, tumor: bool) -> None:
@@ -48,10 +51,12 @@ def make_fake_lgg(raw_dir: Path, n_patients: int = 10, n_slices: int = 11, seed:
     ``n_slices >= 10`` so a text sort ("10" < "2") would break the expected order.
     """
     rng = np.random.default_rng(seed)
-    disk = _disk()
     for k in range(n_patients):
         pid = f"TCGA_{['CS', 'DU', 'HT'][k % 3]}_{1000 + k}_20000101"
         bright = int(rng.integers(60, 120))  # patients differ in overall brightness
+        # patients differ in head position and size, so different patients are not near-duplicates
+        disk = _disk(cy=SIZE // 2 + int(rng.integers(-25, 26)), cx=SIZE // 2 + int(rng.integers(-25, 26)),
+                     r=int(rng.integers(60, 100)))
         for s in range(1, n_slices + 1):
             flair = np.zeros((SIZE, SIZE), np.uint8)
             if s != 1:
@@ -180,3 +185,38 @@ def test_64_and_128_share_splits(tmp_path):
         frames[size] = run_preprocessing(cfg, root=tmp_path)
     cols = ["image_id", "patient_id", "slice_num", "split", "label"]
     assert frames[64][cols].equals(frames[128][cols])
+
+
+# --- near-duplicate check --------------------------------------------------------------------
+
+def test_near_duplicates_flag_copies_only(tmp_path):
+    rng = np.random.default_rng(0)
+    brain = np.zeros((64, 64), np.uint8)
+    brain[_disk(32, 30, 20, size=64)] = rng.integers(60, 200, int(_disk(32, 30, 20, size=64).sum()))
+    near_copy = brain.copy()
+    near_copy[10, 10] = 5                                        # tiny change: still a near-duplicate
+    other = np.zeros((64, 64), np.uint8)
+    other[_disk(20, 44, 12, size=64)] = 150                      # different head
+    images = {"a": (brain, "train", "p1"), "b": (near_copy, "val", "p2"),
+              "c": (other, "test", "p3"), "d": (np.zeros((64, 64), np.uint8), "val", "p4")}
+    rows = []
+    for iid, (img, split, pid) in images.items():
+        save_grayscale(img, tmp_path / f"{iid}.png")
+        rows.append({"image_id": iid, "image_path": f"{iid}.png", "split": split, "patient_id": pid})
+    near = find_cross_split_near_duplicates(pd.DataFrame(rows), tmp_path, threshold=0.98)
+    assert near["image_id"].tolist() == ["b"]                    # blank and different images not flagged
+    assert near["train_image_id"].tolist() == ["a"] and near["train_patient_id"].tolist() == ["p1"]
+
+
+def test_run_preprocessing_removes_flagged_eval_rows(fake_cfg, tmp_path):
+    fake_cfg["data"]["near_duplicate_corr"] = -1.0               # flags every val/test slice
+    df = run_preprocessing(fake_cfg, root=tmp_path)
+    assert set(df["split"]) == {"train"}
+    m = read_manifest(tmp_path / "data" / "manifests" / "64" / "real.csv")
+    assert len(m) == len(df)
+    assert len(list((tmp_path / "data" / "processed" / "64").rglob("*.png"))) == len(df)  # removed PNGs deleted
+
+
+def test_run_preprocessing_keeps_distinct_patients(fake_cfg, tmp_path):
+    df = run_preprocessing(fake_cfg, root=tmp_path)
+    assert set(df["split"]) == {"train", "val", "test"}         # default threshold removes nothing here
