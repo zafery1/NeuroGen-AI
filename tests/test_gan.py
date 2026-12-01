@@ -3,11 +3,19 @@
 from __future__ import annotations
 
 import copy
+from pathlib import Path
 
+import pandas as pd
 import pytest
 import torch
 
+from neurogen.common.config import load_config, manifest_path
+from neurogen.common.dummy_data import make_smoke_dataset
+from neurogen.common.manifest import ManifestValidationError, read_manifest
+from neurogen.common.seed import set_seed
+from neurogen.common.tracking import load_checkpoint
 from neurogen.gan.models import Discriminator, Generator, num_blocks
+from neurogen.gan.train import train_gan
 
 
 def _tiny(cfg: dict, image_size: int) -> dict:
@@ -78,3 +86,73 @@ def test_one_backward_step_reaches_every_parameter(cfg: dict) -> None:
     d(fake, labels).mean().backward()
     for name, p in [*g.named_parameters(), *d.named_parameters()]:
         assert p.grad is not None, f"no gradient for {name}"
+
+
+# --- training -----------------------------------------------------------------------------
+
+
+@pytest.fixture
+def smoke_cfg(tmp_path: Path) -> dict:
+    """Smoke profile with tiny networks, runs in tmp_path, dummy real.csv written there."""
+    cfg = load_config(profile="smoke")
+    cfg["paths"]["runs_dir"] = str(tmp_path / "runs")
+    cfg["gan"].update(latent_dim=8, label_embedding_dim=4, generator_channels=4, discriminator_channels=4,
+                      epochs=2, batch_size=8)
+    make_smoke_dataset(cfg, root=tmp_path, n_patients=10, images_per_patient=3)
+    return cfg
+
+
+def _run_dir(cfg: dict, run_id: str) -> Path:
+    return Path(cfg["paths"]["runs_dir"]) / "gan" / run_id
+
+
+def test_train_gan_writes_a_complete_run(smoke_cfg: dict, tmp_path: Path) -> None:
+    set_seed(0)
+    run_id = train_gan(smoke_cfg, root=tmp_path)
+    run_dir = _run_dir(smoke_cfg, run_id)
+
+    assert run_id.endswith("_train_f1")  # naming the smoke runner relies on
+    for name in ("last.pt", "best.pt"):
+        ckpt = load_checkpoint(run_dir / "checkpoints" / name)
+        assert set(ckpt["model_state"]) == {"generator", "discriminator"}
+        assert set(ckpt["optimizer_state"]) == {"generator", "discriminator"}
+        assert ckpt["epoch"] == 2
+
+    metrics = pd.read_csv(run_dir / "metrics.csv")
+    assert {"loss_d", "loss_g", "d_real_mean", "d_fake_mean"} <= set(metrics["name"])
+    assert sorted(metrics["step"].unique()) == [1, 2]
+    assert len(list((run_dir / "samples").glob("*.png"))) == 2
+
+
+def test_train_gan_records_only_the_fraction_of_real_train_patients(smoke_cfg: dict, tmp_path: Path) -> None:
+    real = read_manifest(manifest_path(smoke_cfg, "real", root=tmp_path))
+    smoke_cfg["gan"].update(real_fraction=0.5, epochs=1)
+    run_id = train_gan(smoke_cfg, root=tmp_path)
+
+    used = read_manifest(_run_dir(smoke_cfg, run_id) / "training_data.csv")
+    train_patients = set(real.loc[real["split"] == "train", "patient_id"])
+    assert set(used["split"]) == {"train"} and set(used["source"]) == {"real"}
+    assert set(used["patient_id"]) < train_patients  # a strict subset at 0.5
+
+
+def test_train_gan_refuses_validation_images(smoke_cfg: dict, tmp_path: Path, monkeypatch) -> None:
+    """If patient selection ever let val rows through, the provenance guard must stop training."""
+    import neurogen.gan.train as gan_train
+
+    def leaky_subset(df: pd.DataFrame, fraction: float, seed: int) -> pd.DataFrame:
+        return df[df["split"].isin(["train", "val"])].reset_index(drop=True)
+
+    monkeypatch.setattr(gan_train, "subsample_train_patients", leaky_subset)
+    with pytest.raises(ManifestValidationError, match="val"):
+        train_gan(smoke_cfg, root=tmp_path)
+
+
+def test_train_gan_is_reproducible(smoke_cfg: dict, tmp_path: Path) -> None:
+    smoke_cfg["gan"]["epochs"] = 1
+    states = []
+    for _ in range(2):
+        set_seed(0)
+        run_id = train_gan(smoke_cfg, root=tmp_path)
+        states.append(load_checkpoint(_run_dir(smoke_cfg, run_id) / "checkpoints" / "best.pt")["model_state"])
+    for name, tensor in states[0]["generator"].items():
+        assert torch.equal(tensor, states[1]["generator"][name]), name

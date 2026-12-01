@@ -11,7 +11,6 @@ from neurogen.common.config import REPO_ROOT
 from neurogen.common.image_io import load_grayscale, save_grayscale
 
 PLACEHOLDER_CALLS = [
-    ("neurogen.gan.train", "train_gan"),
     ("neurogen.diffusion.train", "train_diffusion"),
     ("neurogen.quality.train", "train_autoencoder"),
     ("neurogen.quality.filter", "assess_and_filter"),
