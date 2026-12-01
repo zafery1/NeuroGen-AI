@@ -11,10 +11,14 @@ import torch
 
 from neurogen.common.config import load_config, manifest_path
 from neurogen.common.dummy_data import make_smoke_dataset
-from neurogen.common.manifest import ManifestValidationError, read_manifest
+from neurogen.common.image_io import load_grayscale
+from neurogen.common.manifest import ManifestValidationError, read_manifest, validate_manifest
+from neurogen.common.provenance import ProvenanceError, assert_synthetic_within_patients
 from neurogen.common.seed import set_seed
+from neurogen.common.splits import subsample_train_patients
 from neurogen.common.tracking import load_checkpoint
 from neurogen.gan.models import Discriminator, Generator, num_blocks
+from neurogen.gan.sample import generate, sample_to_manifest
 from neurogen.gan.train import train_gan
 
 
@@ -156,3 +160,76 @@ def test_train_gan_is_reproducible(smoke_cfg: dict, tmp_path: Path) -> None:
         states.append(load_checkpoint(_run_dir(smoke_cfg, run_id) / "checkpoints" / "best.pt")["model_state"])
     for name, tensor in states[0]["generator"].items():
         assert torch.equal(tensor, states[1]["generator"][name]), name
+
+
+# --- sampling -----------------------------------------------------------------------------
+
+
+def test_generate_is_deterministic_for_a_seed(cfg: dict) -> None:
+    cfg = _tiny(cfg, 64)
+    torch.manual_seed(0)
+    g = Generator(cfg)
+    labels = torch.tensor([0, 1, 1])
+    device = torch.device("cpu")
+    a, b = generate(g, labels, device, seed=7), generate(g, labels, device, seed=7)
+    assert a.shape == (3, 1, 64, 64) and a.dtype == torch.float32
+    assert a.min() >= -1 and a.max() <= 1
+    assert torch.equal(a, b)
+    assert not torch.equal(a, generate(g, labels, device, seed=8))
+
+
+@pytest.fixture
+def trained(smoke_cfg: dict, tmp_path: Path) -> tuple[dict, Path]:
+    """A 1-epoch tiny GAN at fraction 0.5 and its best.pt."""
+    smoke_cfg["gan"].update(real_fraction=0.5, epochs=1, samples_per_class=5)
+    set_seed(0)
+    run_id = train_gan(smoke_cfg, root=tmp_path)
+    return smoke_cfg, _run_dir(smoke_cfg, run_id) / "checkpoints" / "best.pt"
+
+
+def test_sample_to_manifest_writes_a_valid_manifest(trained, tmp_path: Path) -> None:
+    cfg, ckpt = trained
+    run_id = sample_to_manifest(cfg, ckpt, root=tmp_path)
+    manifest = read_manifest(manifest_path(cfg, "gan", fraction=0.5, root=tmp_path))
+
+    validate_manifest(manifest, root=tmp_path, check_files=True)
+    assert manifest_path(cfg, "gan", fraction=0.5, root=tmp_path).name == "synthetic_gan_f0.5.csv"
+    assert manifest["label"].value_counts().to_dict() == {0: 5, 1: 5}
+    assert set(manifest["source"]) == {"gan"} and set(manifest["split"]) == {"train"}
+    assert set(manifest["quality_status"]) == {"pending"}
+    assert set(manifest["generation_run_id"]) == {run_id}
+    assert (manifest["patient_id"].fillna("") == "").all()
+    assert all(f"/gan/{run_id}/" in p for p in manifest["image_path"])
+    assert load_grayscale(tmp_path / manifest["image_path"].iloc[0]).shape == (64, 64)
+
+
+def test_sampling_inherits_provenance(trained, tmp_path: Path) -> None:
+    cfg, ckpt = trained
+    sample_to_manifest(cfg, ckpt, root=tmp_path)
+    synthetic = read_manifest(manifest_path(cfg, "gan", fraction=0.5, root=tmp_path))
+    real = read_manifest(manifest_path(cfg, "real", root=tmp_path))
+    seed = cfg["experiments"]["subset_seed"]
+
+    for fraction in (0.5, 1.0):  # classifier subsets the generator is allowed for
+        allowed = subsample_train_patients(real, fraction, seed)["patient_id"]
+        assert_synthetic_within_patients(synthetic, allowed, cfg)
+    smaller = subsample_train_patients(real, 0.25, seed)["patient_id"]
+    with pytest.raises(ProvenanceError):
+        assert_synthetic_within_patients(synthetic, smaller, cfg)
+
+
+def test_sampling_is_reproducible(trained, tmp_path: Path) -> None:
+    cfg, ckpt = trained
+    pixels = []
+    for _ in range(2):
+        sample_to_manifest(cfg, ckpt, root=tmp_path)
+        manifest = read_manifest(manifest_path(cfg, "gan", fraction=0.5, root=tmp_path))
+        pixels.append([load_grayscale(tmp_path / p).tobytes() for p in manifest["image_path"]])
+    assert pixels[0] == pixels[1]
+
+
+def test_sampling_refuses_a_checkpoint_from_another_fraction(trained, tmp_path: Path) -> None:
+    cfg, ckpt = trained
+    cfg["gan"]["real_fraction"] = 1.0
+    with pytest.raises(ValueError, match="real_fraction"):
+        sample_to_manifest(cfg, ckpt, root=tmp_path)
