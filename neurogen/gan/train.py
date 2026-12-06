@@ -8,7 +8,8 @@ One training run per data fraction (``gan.real_fraction``). The run:
 2. trains the generator and discriminator against each other with BCE-with-logits
    and one-sided label smoothing on the real targets;
 3. logs ``loss_d``, ``loss_g``, ``d_real_mean`` and ``d_fake_mean`` every epoch,
-   saves a sample grid from fixed noise and labels every ``sample_every`` epochs and
+   saves a sample grid from fixed noise and labels every ``sample_every`` epochs (and logs
+   its per-label ``diversity_*``, warning when it signals mode collapse) and
    ``checkpoints/last.pt`` every ``checkpoint_every`` epochs.
 
 Checkpoint selection: ``best.pt`` is currently the final epoch. The final criterion
@@ -38,6 +39,20 @@ from neurogen.gan.models import NUM_CLASSES, Discriminator, Generator
 logger = logging.getLogger(__name__)
 
 GRID_PER_CLASS = 16  # fixed-noise images per label in each sample grid (2 rows of 8)
+COLLAPSE_WARNING = 0.03  # sample diversity below this means near-identical images (real LGG slices: ~0.22)
+
+
+def sample_diversity(images: torch.Tensor, labels: torch.Tensor) -> dict[str, float]:
+    """Mean pixel standard deviation across the images of each label, e.g. ``{"diversity_tumor": 0.13}``.
+
+    A quick mode-collapse detector: near 0 means every image of that label looks the
+    same. Real LGG slices at 64 px give about 0.22.
+    """
+    return {
+        f"diversity_{LABEL_NAMES[int(lab)]}": float(images[labels == lab].std(dim=0).mean())
+        for lab in labels.unique()
+        if int((labels == lab).sum()) > 1
+    }
 
 
 def run_name(cfg: dict[str, Any]) -> str:
@@ -167,7 +182,14 @@ def train_gan(cfg: dict[str, Any], root: str | Path | None = None, tracker: RunT
             if epoch % gan["sample_every"] == 0 or is_last:
                 generator.eval()
                 with torch.no_grad():
-                    tracker.save_samples(generator(fixed_z, fixed_labels), step=epoch, nrow=8)
+                    grid = generator(fixed_z, fixed_labels)
+                tracker.save_samples(grid, step=epoch, nrow=8)
+                diversity = sample_diversity(grid, fixed_labels)
+                tracker.log_metrics(diversity, step=epoch, split="samples")
+                logger.info("sample diversity  %s", "  ".join(f"{k} {v:.3f}" for k, v in diversity.items()))
+                if min(diversity.values()) < COLLAPSE_WARNING:
+                    logger.warning("Sample diversity below %.2f: the generator may be mode-collapsing "
+                                   "(real slices are ~0.2); check the sample grid", COLLAPSE_WARNING)
             if epoch % gan["checkpoint_every"] == 0 or is_last:
                 state = {"generator": generator.state_dict(), "discriminator": discriminator.state_dict()}
                 optim = {"generator": opt_g.state_dict(), "discriminator": opt_d.state_dict()}

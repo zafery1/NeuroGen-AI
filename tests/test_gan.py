@@ -19,7 +19,7 @@ from neurogen.common.splits import subsample_train_patients
 from neurogen.common.tracking import load_checkpoint
 from neurogen.gan.models import Discriminator, Generator, num_blocks
 from neurogen.gan.sample import generate, sample_to_manifest
-from neurogen.gan.train import train_gan
+from neurogen.gan.train import sample_diversity, train_gan
 
 
 def _tiny(cfg: dict, image_size: int) -> dict:
@@ -95,6 +95,14 @@ def test_one_backward_step_reaches_every_parameter(cfg: dict) -> None:
 # --- training -----------------------------------------------------------------------------
 
 
+def test_sample_diversity_detects_identical_images() -> None:
+    labels = torch.tensor([0, 0, 1, 1])
+    same = torch.zeros(4, 1, 8, 8)
+    varied = torch.rand(4, 1, 8, 8) * 2 - 1
+    assert sample_diversity(same, labels) == {"diversity_non_tumor": 0.0, "diversity_tumor": 0.0}
+    assert all(v > 0.1 for v in sample_diversity(varied, labels).values())
+
+
 @pytest.fixture
 def smoke_cfg(tmp_path: Path) -> dict:
     """Smoke profile with tiny networks, runs in tmp_path, dummy real.csv written there."""
@@ -124,6 +132,7 @@ def test_train_gan_writes_a_complete_run(smoke_cfg: dict, tmp_path: Path) -> Non
 
     metrics = pd.read_csv(run_dir / "metrics.csv")
     assert {"loss_d", "loss_g", "d_real_mean", "d_fake_mean"} <= set(metrics["name"])
+    assert {"diversity_non_tumor", "diversity_tumor"} <= set(metrics["name"])
     assert sorted(metrics["step"].unique()) == [1, 2]
     assert len(list((run_dir / "samples").glob("*.png"))) == 2
 
