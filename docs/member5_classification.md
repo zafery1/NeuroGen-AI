@@ -118,3 +118,22 @@ PyTorch and torchvision (`resnet18(weights=None)`), scikit-learn metrics, Grad-C
 - Comparing conditions with different real subsets. Pair them by seed.
 - Class imbalance. Report F1 and AUROC, not only accuracy.
 - Running the whole grid on CPU. Estimate the time first. The core grid is 4 conditions × 2 fractions × 3 seeds = 24 runs, and the optional diffusion conditions add 12 more.
+
+## Implementation notes (as built)
+
+- **Model** (`classifier/model.py`): ResNet18, `weights=None`, 1-channel `conv1`. At ≤64 px: 3×3 stride-1 `conv1` and no max-pool, so `layer4` is 8×8 instead of 2×2 (keeps small tumors and gives usable Grad-CAM maps). At 128 px: standard 7×7 stride-2 stem.
+- **Training** (`classifier/train.py`): cross-entropy with inverse-frequency class weights from each run's own training set, AdamW, early stopping on `val_f1`. Fixed threshold `classifier.decision_threshold` (0.5), never tuned. Test is evaluated once, from `best.pt`. Each run saves `added_images.csv` and `test_predictions.csv` in its run dir.
+- **Training-set builder** (`classifier/training_set.py`): the `experiment_design` protocol, step by step. Provenance errors are never caught.
+- **Which autoencoder filtered a manifest:** a `quality_run_id` column in the scored manifest if present, otherwise the latest `quality_*_train_f<fraction>` run. Either way `assert_run_within_patients` checks it.
+- **Grid** (`classifier/experiments.py`): pre-flight plans *every* run first (all manifests, provenance, pool sizes, matched counts), so a missing input stops the grid before any compute is spent. Resumable.
+- **Analysis** (`classifier/analysis.py`): `summary.csv`, `paired_differences*.csv`, `results_table.md`, `figures/metrics_vs_fraction.png` in `results/{size}/`. Effect size d_z and "seeds better" instead of significance tests; the variance caveat is in every table.
+- **Slice-position shortcut** (`classifier/shortcut.py`, dataset report §5): every run also reports `test_band_auroc`, the AUROC on mid-stack test slices only (relative position in `classifier.position_band`, default 0.3–0.7). A position-only baseline (depth-3 tree on relative slice position, fitted on the same real training patients per fraction) is written to `position_baseline.csv` and shown in the table and plot. Relative position = `(slice_num - first) / (last - first)` over that patient's slices in `real.csv`.
+- **Grad-CAM** (`classifier/gradcam.py`): hooks on `layer4`. Figures in `results/{size}/gradcam/`: `real_only` vs the augmented condition with the best mean **validation** F1 (never chosen on test), seed = first seed.
+
+```bash
+python scripts/run_experiments.py --dry-run                                     # check every input, train nothing
+python scripts/run_experiments.py --set "experiments.conditions=[real_only]"    # before any synthetic manifests exist
+python scripts/run_experiments.py                                               # full grid (resumable)
+python scripts/run_experiments.py --analyze-only                                # rebuild tables, plots, Grad-CAM
+streamlit run app/dashboard.py                                                  # add  -- --profile smoke  for smoke outputs
+```
