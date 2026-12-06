@@ -6,7 +6,8 @@ One training run per data fraction (``gan.real_fraction``). The run:
    and records them with ``tracker.save_training_data``, which also refuses anything
    that is not real train data (provenance + leakage guard);
 2. trains the generator and discriminator against each other with BCE-with-logits
-   and one-sided label smoothing on the real targets;
+   and one-sided label smoothing on the real targets; with ``gan.diffaugment`` the
+   discriminator sees DiffAugment-ed real and fake images (``neurogen.gan.augment``);
 3. logs ``loss_d``, ``loss_g``, ``d_real_mean`` and ``d_fake_mean`` every epoch,
    saves a sample grid from fixed noise and labels every ``sample_every`` epochs (and logs
    its per-label ``diversity_*``, warning when it signals mode collapse) and
@@ -34,6 +35,7 @@ from neurogen.common.manifest import LABEL_NAMES, read_manifest
 from neurogen.common.seed import make_generator, seed_worker
 from neurogen.common.splits import subsample_train_patients
 from neurogen.common.tracking import RunTracker
+from neurogen.gan.augment import diff_augment
 from neurogen.gan.models import NUM_CLASSES, Discriminator, Generator
 
 logger = logging.getLogger(__name__)
@@ -128,12 +130,15 @@ def train_gan(cfg: dict[str, Any], root: str | Path | None = None, tracker: RunT
         opt_d = torch.optim.Adam(discriminator.parameters(), lr=gan["lr_discriminator"], betas=betas)
         bce = nn.BCEWithLogitsLoss()
         real_target = 1.0 - gan["label_smoothing"]  # one-sided: only real targets are smoothed
+        # DiffAugment: D only ever sees augmented images, real and fake alike (see neurogen.gan.augment)
+        augment = diff_augment if gan["diffaugment"] else (lambda x: x)
         fixed_z, fixed_labels = fixed_noise_and_labels(cfg, device)
         tracker.add_info(
             device=str(device),
             generator_parameters=sum(p.numel() for p in generator.parameters()),
             discriminator_parameters=sum(p.numel() for p in discriminator.parameters()),
             checkpoint_selection="final epoch (criterion still to be agreed with Member 4)",
+            diffaugment=bool(gan["diffaugment"]),
         )
 
         step = 0
@@ -148,15 +153,15 @@ def train_gan(cfg: dict[str, Any], root: str | Path | None = None, tracker: RunT
                 fake = generator(z, labels)  # same label mix as the real batch
 
                 # Discriminator: real -> (smoothed) 1, fake -> 0. detach() keeps G out of this update.
-                d_real = discriminator(images, labels)
-                d_fake = discriminator(fake.detach(), labels)
+                d_real = discriminator(augment(images), labels)
+                d_fake = discriminator(augment(fake.detach()), labels)
                 loss_d = bce(d_real, torch.full_like(d_real, real_target)) + bce(d_fake, torch.zeros_like(d_fake))
                 opt_d.zero_grad(set_to_none=True)
                 loss_d.backward()
                 opt_d.step()
 
                 # Generator: make D call the fakes real (unsmoothed target).
-                d_on_fake = discriminator(fake, labels)
+                d_on_fake = discriminator(augment(fake), labels)
                 loss_g = bce(d_on_fake, torch.ones_like(d_on_fake))
                 opt_g.zero_grad(set_to_none=True)
                 loss_g.backward()

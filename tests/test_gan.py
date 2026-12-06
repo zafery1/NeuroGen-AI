@@ -17,6 +17,7 @@ from neurogen.common.provenance import ProvenanceError, assert_synthetic_within_
 from neurogen.common.seed import set_seed
 from neurogen.common.splits import subsample_train_patients
 from neurogen.common.tracking import load_checkpoint
+from neurogen.gan.augment import diff_augment
 from neurogen.gan.models import Discriminator, Generator, num_blocks
 from neurogen.gan.sample import generate, sample_to_manifest
 from neurogen.gan.train import sample_diversity, train_gan
@@ -90,6 +91,34 @@ def test_one_backward_step_reaches_every_parameter(cfg: dict) -> None:
     d(fake, labels).mean().backward()
     for name, p in [*g.named_parameters(), *d.named_parameters()]:
         assert p.grad is not None, f"no gradient for {name}"
+
+
+# --- DiffAugment --------------------------------------------------------------------------
+
+
+def test_diff_augment_keeps_shape_and_range_and_is_differentiable() -> None:
+    x = (torch.rand(6, 1, 64, 64) * 2 - 1).requires_grad_()
+    out = diff_augment(x)
+    assert out.shape == x.shape
+    assert out.min() >= -1 and out.max() <= 1
+    out.sum().backward()
+    assert x.grad is not None and x.grad.abs().sum() > 0  # G still gets gradients through it
+
+
+def test_diff_augment_changes_images_reproducibly() -> None:
+    x = torch.rand(4, 1, 32, 32) * 2 - 1
+    torch.manual_seed(0)
+    a = diff_augment(x)
+    torch.manual_seed(0)
+    b = diff_augment(x)
+    assert torch.equal(a, b)
+    assert not torch.allclose(a, x)
+
+
+def test_diff_augment_fills_with_black_background() -> None:
+    torch.manual_seed(0)
+    out = diff_augment(torch.ones(8, 1, 32, 32))  # an all-white image
+    assert (out == -1).any()  # shifted-in borders and the cutout are background, not grey
 
 
 # --- training -----------------------------------------------------------------------------
