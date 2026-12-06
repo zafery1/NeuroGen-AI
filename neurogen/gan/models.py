@@ -1,4 +1,4 @@
-"""Member 2: conditional DCGAN generator and projection discriminator.
+"""Member 2: conditional DCGAN generator and discriminator.
 
 Interface (supports ``project.image_size`` 64 and 128 through config alone):
     Generator(cfg)(z: [B, latent_dim], labels: [B] long) -> [B, 1, H, W] in [-1, 1] (tanh)
@@ -11,9 +11,19 @@ Design choices:
     * Generator: the label is embedded (``gan.label_embedding_dim``) and concatenated
       with the noise vector, then projected to a 4x4 map and upsampled with
       ConvTranspose2d + BatchNorm + ReLU (DCGAN).
-    * Discriminator: spectral norm on every layer and no BatchNorm, so it stays stable
-      with small batches (e.g. the 25 % data fraction). The label enters through a
-      projection term (Miyato & Koyama, 2018): ``logit = w.h + embed(label).h``.
+    * Discriminator: DCGAN (strided Conv2d + BatchNorm + LeakyReLU, no BatchNorm on the
+      first layer). The label enters as an extra constant input channel (-1 = non-tumor,
+      +1 = tumor), so D judges image and label together from the first layer on.
+
+Why this discriminator (measured on LGG, 100 % fraction, 20 epochs; "diversity" is the
+mean pixel std across 16 fixed-noise samples per label, real slices ~0.22):
+
+    spectral-norm D + projection     ~0.01 / 0.01   collapsed by epoch 5 (also with TTUR,
+                                                    hinge loss, 2 D steps, minibatch std)
+    BatchNorm D + projection          0.11 / 0.03   tumor class collapsed
+    BatchNorm D + label channel       0.18 / 0.13   chosen (non-tumor / tumor)
+
+BatchNorm in D needs reasonably large batches; keep ``gan.batch_size`` >= 32.
 
 All weights are randomly initialised; no pretrained weights are used.
 """
@@ -25,7 +35,6 @@ from typing import Any
 
 import torch
 from torch import nn
-from torch.nn.utils import spectral_norm
 
 from neurogen.common.manifest import LABEL_NAMES
 
@@ -104,7 +113,7 @@ class Generator(nn.Module):
 
 
 class Discriminator(nn.Module):
-    """Class-conditional projection discriminator with spectral normalisation.
+    """Class-conditional DCGAN discriminator; the label is an extra input channel.
 
     Args:
         cfg: Loaded config. Uses ``project.image_size`` and ``gan.discriminator_channels``.
@@ -112,22 +121,26 @@ class Discriminator(nn.Module):
 
     def __init__(self, cfg: dict[str, Any]) -> None:
         super().__init__()
+        if NUM_CLASSES != 2:
+            raise ValueError("The label channel encodes binary labels as -1 / +1")
         base = cfg["gan"]["discriminator_channels"]
         mults = list(reversed(_channel_mults(num_blocks(cfg["project"]["image_size"]))))  # e.g. [1, 2, 4, 8]
 
         layers: list[nn.Module] = []
-        in_ch = 1
-        for mult in mults:
+        in_ch = 2  # image + label channel
+        for i, mult in enumerate(mults):
             out_ch = base * mult
-            layers += [spectral_norm(nn.Conv2d(in_ch, out_ch, 4, 2, 1)), nn.LeakyReLU(0.2, inplace=True)]
+            if i == 0:  # DCGAN: no BatchNorm on the first layer
+                layers += [nn.Conv2d(in_ch, out_ch, 4, 2, 1)]
+            else:
+                layers += [nn.Conv2d(in_ch, out_ch, 4, 2, 1, bias=False), nn.BatchNorm2d(out_ch)]
+            layers.append(nn.LeakyReLU(0.2, inplace=True))
             in_ch = out_ch
         self.features = nn.Sequential(*layers)  # -> [B, in_ch, 4, 4]
-        self.feature_dim = in_ch
-        self.linear = spectral_norm(nn.Linear(in_ch, 1))
-        self.label_projection = spectral_norm(nn.Embedding(NUM_CLASSES, in_ch))
+        self.classifier = nn.Linear(in_ch * 4 * 4, 1)
 
     def forward(self, images: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
         """Return one real/fake logit per image: ``[B]``."""
-        h = self.features(images).sum(dim=(2, 3))  # global sum pooling -> [B, feature_dim]
-        logit = self.linear(h).squeeze(1)
-        return logit + (self.label_projection(labels) * h).sum(dim=1)
+        label_plane = (labels.to(images.dtype) * 2 - 1).view(-1, 1, 1, 1).expand(-1, 1, *images.shape[2:])
+        h = self.features(torch.cat([images, label_plane], dim=1))
+        return self.classifier(h.flatten(1)).squeeze(1)
