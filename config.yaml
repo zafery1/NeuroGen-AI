@@ -56,11 +56,14 @@ gan:                      # Member 2 — REQUIRED generative model
   lr_discriminator: 0.0002
   betas: [0.5, 0.999]
   label_smoothing: 0.1
+  diffaugment: true         # augment real AND fake images before D (Zhao et al. 2020); stops D memorising
+                            # small training sets. Without it the 25 % GAN collapsed on tumor (see neurogen/gan/augment.py)
   checkpoint_every: 10      # epochs
   sample_every: 5           # epochs
-  samples_per_class: 2000   # images per label written by sampling. PLACEHOLDER: once real.csv exists, set to at
-                            # least experiment_design.required_samples_per_class(100% subset, ratio, pass_rate)
-                            # so the FILTERED pool can match the unfiltered condition (sample_added_rows raises otherwise).
+  samples_per_class: 3400   # images per label written by sampling. Must be >= experiment_design.required_samples_per_class
+                            # (100% subset, ratio, pass_rate) so the FILTERED pool can match the unfiltered condition
+                            # (sample_added_rows raises otherwise). LGG: 1697 non-tumor train slices / 0.5 assumed
+                            # pass rate = 3394. Recompute once Member 4 measures the real pass rate.
 
 diffusion:                # Member 3 — STRETCH GOAL
   enabled: false            # STRETCH GOAL. true adds real_diffusion(_filtered) to the grid: 24 -> 36 runs
@@ -104,6 +107,9 @@ classifier:               # Member 5
   weight_decay: 0.0001
   early_stopping_patience: 8
   selection_metric: val_f1        # model selection uses validation only, never test
+  position_band: [0.3, 0.7]       # relative slice positions for band AUROC (slice-position shortcut, dataset report §5)
+  decision_threshold: 0.5         # fixed, never tuned (and never on test)
+  gradcam_examples: 4             # correct and incorrect test examples per Grad-CAM figure
 
 experiments:              # Member 5 — the grid is built by neurogen.common.experiment_design.experiment_grid
   # Core scope (agreed 2026-11-20): 2 fractions x 4 conditions x 3 seeds = 24 classifier runs at 64 px.
