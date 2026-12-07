@@ -139,7 +139,7 @@ def decide(recon_error: np.ndarray, max_ssim: np.ndarray, is_duplicate: np.ndarr
     reasons = []
     for err, s, dup in zip(recon_error, max_ssim, is_duplicate):
         r = []
-        if err > thresholds["recon_error"]:
+        if thresholds["recon_error"] is not None and err > thresholds["recon_error"]:
             r.append("recon_error")
         if dup:
             r.append("duplicate")
@@ -174,7 +174,8 @@ def _save_histograms(path: Path, synth: pd.DataFrame, val_err: np.ndarray, val_s
     fig, axes = plt.subplots(1, 2, figsize=(11, 4))
     axes[0].hist(val_err, bins=40, alpha=0.6, density=True, label="real val")
     axes[0].hist(synth["recon_error"], bins=40, alpha=0.6, density=True, label="synthetic")
-    axes[0].axvline(thresholds["recon_error"], color="k", ls="--", label="reject above")
+    if thresholds["recon_error"] is not None:
+        axes[0].axvline(thresholds["recon_error"], color="k", ls="--", label="reject above")
     axes[0].set(title="Autoencoder reconstruction error", xlabel="MSE")
     axes[1].hist(val_ssim, bins=40, alpha=0.6, density=True, label="real val")
     axes[1].hist(synth["max_ssim_to_train"], bins=40, alpha=0.6, density=True, label="synthetic")
@@ -279,7 +280,9 @@ def assess_and_filter(
 
         # --- thresholds: real val only ----------------------------------------------------
         thresholds = {
-            "recon_error": float(np.percentile(val_err, q["recon_error_percentile"])),
+            # None switches the realism check off (smoke profile only: a 1-epoch GAN makes noise)
+            "recon_error": (None if q["recon_error_percentile"] is None
+                            else float(np.percentile(val_err, q["recon_error_percentile"]))),
             "recon_error_percentile": q["recon_error_percentile"],
             "duplicate_ssim": q["duplicate_ssim_threshold"],
             "min_ssim_to_train": q["min_ssim_to_train"],

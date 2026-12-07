@@ -92,7 +92,8 @@ quality:                  # Member 4
   batch_size: 64
   epochs: 100
   lr: 0.001
-  recon_error_percentile: 95      # reject synthetic images above this percentile of real VAL error (never test)
+  recon_error_percentile: 95      # reject synthetic images above this percentile of real VAL error (never test);
+                                  # null = no realism check (smoke profile only)
   duplicate_ssim_threshold: 0.95  # SSIM to nearest real train image above this = memorised copy
   min_ssim_to_train: 0.20         # below this = implausible / off-distribution
   ssim_top_k: 32                  # latent nearest neighbours checked with SSIM per synthetic image
@@ -150,6 +151,8 @@ profiles:
     - diffusion.samples_per_class=200    # >= required_samples_per_class(100% smoke subset, 1.0, 0.5) = 140
     - quality.epochs=1
     - quality.batch_size=8
+    - quality.recon_error_percentile=null   # a 1-epoch GAN makes noise: with real thresholds nothing passes and the
+    - quality.min_ssim_to_train=0.0         # filtered conditions get no images (InsufficientImagesError). Smoke only.
     - classifier.epochs=1
     - classifier.batch_size=8
     - experiments.seeds=[42]
