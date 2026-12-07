@@ -56,11 +56,14 @@ gan:                      # Member 2 — REQUIRED generative model
   lr_discriminator: 0.0002
   betas: [0.5, 0.999]
   label_smoothing: 0.1
+  diffaugment: true         # augment real AND fake images before D (Zhao et al. 2020); stops D memorising
+                            # small training sets. Without it the 25 % GAN collapsed on tumor (see neurogen/gan/augment.py)
   checkpoint_every: 10      # epochs
   sample_every: 5           # epochs
-  samples_per_class: 2000   # images per label written by sampling. PLACEHOLDER: once real.csv exists, set to at
-                            # least experiment_design.required_samples_per_class(100% subset, ratio, pass_rate)
-                            # so the FILTERED pool can match the unfiltered condition (sample_added_rows raises otherwise).
+  samples_per_class: 3400   # images per label written by sampling. Must be >= experiment_design.required_samples_per_class
+                            # (100% subset, ratio, pass_rate) so the FILTERED pool can match the unfiltered condition
+                            # (sample_added_rows raises otherwise). LGG: 1697 non-tumor train slices / 0.5 assumed
+                            # pass rate = 3394. Recompute once Member 4 measures the real pass rate.
 
 diffusion:                # Member 3 — STRETCH GOAL
   enabled: false            # STRETCH GOAL. true adds real_diffusion(_filtered) to the grid: 24 -> 36 runs
