@@ -55,6 +55,8 @@ PyTorch (a convolutional autoencoder trained from scratch), scikit-image (`struc
 - reject if `is_duplicate`
 - reject if `max_ssim_to_train` < `min_ssim_to_train`
 
+The smoke profile sets `recon_error_percentile: null` (no realism check) and `min_ssim_to_train: 0.0`: its 1-epoch GAN makes noise, and with the real thresholds nothing would pass, leaving the filtered conditions empty. Real runs always use the thresholds above.
+
 Set `quality_status` to `passed` or `rejected`. Save a copy of the input as `*_unscored.csv` before overwriting, and validate before writing.
 
 ## Rules for the lean core

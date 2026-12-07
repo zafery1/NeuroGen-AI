@@ -108,8 +108,14 @@ def test_autoencoder_shapes(cfg: dict, size: int, blocks: int) -> None:
 
 @pytest.fixture
 def qa_cfg(tmp_path: Path) -> dict:
-    """Smoke profile, tiny autoencoder, dummy real.csv and runs inside tmp_path."""
+    """Smoke profile, tiny autoencoder, dummy real.csv and runs inside tmp_path.
+
+    Keeps the real filter thresholds (the smoke profile switches them off) so the filter tests test them.
+    """
     cfg = load_config(profile="smoke")
+    real_q = load_config()["quality"]
+    cfg["quality"].update(recon_error_percentile=real_q["recon_error_percentile"],
+                          min_ssim_to_train=real_q["min_ssim_to_train"])
     cfg["paths"]["runs_dir"] = str(tmp_path / "runs")
     cfg["quality"].update(latent_dim=8, base_channels=8, epochs=5, batch_size=8, diversity_pairs=20)
     make_smoke_dataset(cfg, root=tmp_path, n_patients=20, images_per_patient=4)
@@ -243,3 +249,18 @@ def test_filter_refuses_an_autoencoder_that_saw_more_patients(qa_cfg: dict, tmp_
     path = _fake_generator_run(qa_cfg, tmp_path, 0.5, {0: _images(real[real["label"] == 0].head(3), tmp_path)})
     with pytest.raises(ProvenanceError):
         assess_and_filter(qa_cfg, path, root=tmp_path, autoencoder_checkpoint=ckpt)
+
+
+def test_decide_without_realism_check_only_applies_the_other_rules() -> None:
+    """recon_error_percentile: null (smoke profile) switches the realism check off."""
+    thresholds = {"recon_error": None, "min_ssim_to_train": 0.2}
+    reasons = quality_filter.decide(np.array([9.0, 9.0, 9.0]), np.array([0.5, 0.1, 0.5]),
+                                    np.array([False, False, True]), thresholds)
+    assert reasons == ["", "low_ssim", "duplicate"]
+
+
+def test_smoke_profile_lets_untrained_gan_images_pass() -> None:
+    """A 1-epoch smoke GAN makes noise; the smoke profile must not filter it all away."""
+    q = load_config(profile="smoke")["quality"]
+    assert q["recon_error_percentile"] is None and q["min_ssim_to_train"] == 0.0
+    assert load_config()["quality"]["recon_error_percentile"] == 95  # real runs keep the check
