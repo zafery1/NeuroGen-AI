@@ -40,7 +40,7 @@ Implemented and validated in `neurogen/common/manifest.py`.
 | `generation_run_id` | str | empty | empty | required: the sampling run's `run_id` |
 | `quality_status` | str | `not_applicable` | `not_applicable` | `pending` → `passed` / `rejected` |
 
-- Member 4 may add extra columns, such as `recon_error`, `max_ssim_to_train`, `nearest_train_image_id` or `is_duplicate`. These are kept on read and write.
+- Member 4 adds extra columns to scored synthetic manifests: `recon_error`, `max_ssim_to_train`, `nearest_train_image_id`, `is_duplicate`, `reject_reason` (`recon_error`, `duplicate` and/or `low_ssim`, joined with `;`; empty if passed) and `quality_run_id` (the autoencoder run that scored the row, which Member 5 checks with `assert_run_within_patients`). The unscored original is kept next to it as `*_unscored.csv`. Extra columns are kept on read and write.
 - Read with `read_manifest()`, which keeps empty strings empty and makes `label` an int. Write with `write_manifest()`, which validates first.
 - Validate any file or combination of files with:
   `python scripts/check_manifest.py a.csv b.csv --check-files`

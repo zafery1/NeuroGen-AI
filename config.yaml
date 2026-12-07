@@ -88,12 +88,15 @@ diffusion:                # Member 3 — STRETCH GOAL
 quality:                  # Member 4
   real_fraction: 1.0        # autoencoder trains on the same patient subset as the generator it scores (core: 1.0 and 0.25)
   latent_dim: 128
+  base_channels: 32         # autoencoder width: 32, 64, 128, 256 channels at 64 px
   batch_size: 64
   epochs: 100
   lr: 0.001
   recon_error_percentile: 95      # reject synthetic images above this percentile of real VAL error (never test)
   duplicate_ssim_threshold: 0.95  # SSIM to nearest real train image above this = memorised copy
   min_ssim_to_train: 0.20         # below this = implausible / off-distribution
+  ssim_top_k: 32                  # latent nearest neighbours checked with SSIM per synthetic image
+  diversity_pairs: 500            # random image pairs for the intra-set diversity (mean pairwise SSIM)
 
 classifier:               # Member 5
   architecture: resnet18
